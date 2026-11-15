@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>智能交互评估系统</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <!-- 首页 -->
+    <div id="home">
+        <h1>智能交互评估系统</h1>
+        <p id="roleText"></p>
+        {% if user_role == "manager" %}
+            <button onclick="openBankPage()">题库管理（新增/编辑/删除）</button>
+        {% endif %}
+        {% if user_role == "teacher" %}
+            <button onclick="openRecordPage()">查看答卷记录</button>
+        {% endif %}
+        {% if user_role == "student" %}
+            <button onclick="openMyRecordPage()">我的答题记录（查看评语）</button>
+            <button onclick="loadQuestions()">开始答题</button>
+        {% endif %}
+
+        <br>
+        <button onclick="toggleDarkMode()">切换暗色模式</button>
+        <button onclick="logout()">退出登录</button>
+    </div>
+
+    <!-- 答题页面 -->
+    <div id="quiz" style="display: none;">
+        <h2 id="questionTitle"></h2>
+        <p id="progressText"></p>
+        <!-- 选择题选项区域 -->
+        <div id="options"></div>
+        <!-- 主观题答题区域：文本框 + 实时预览 + 文件上传 -->
+        <div id="textAnsArea" style="display:none;margin:10px 0;">
+            <textarea id="answerInput" style="width:90%;" rows="6" placeholder="在这里输入回答，可以粘贴链接 https://开头会自动变成可点击"></textarea>
+            <div id="ansPreviews" style="border:1px solid #ddd;padding:8px;min-height:40px;"></div>
+            <p>上传文件（多选，支持图片、文档等）：</p>
+            <input type="file" id="fileUploadMulti" multiple>
+            <div id="fileList" style="margin:6px 0;"></div>
+        </div>
+
+        <br>
+        <button onclick="previousQuestion()">上一题</button>
+        <button onclick="nextQuestion()">下一题</button>
+        <button onclick="submitQuiz()">提交答卷</button>
+        <button onclick="backHome()">返回首页</button>
+    </div>
+
+    <!-- 结果页面 -->
+    <div id="result" style="display: none;">
+        <h2>测评结果</h2>
+        <pre id="resultText"></pre>
+        <button onclick="copyAiComment()">复制AI评语</button>
+        <button onclick="backHome()">返回首页</button>
+    </div>
+
+    <!-- 题库管理页面 bankPage -->
+    <div id="bankPage" style="display:none;">
+        <h2>题库管理</h2>
+        <button onclick="openAddModal()">新增题目</button>
+        <button onclick="backToHome()">返回首页</button>
+        <table border="1">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>题干</th>
+                    <th>题型</th>
+                    <th>适用身份</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody id="questionTableBody"></tbody>
+        </table>
+
+        <!-- 新增弹窗：切换题型自动显示/隐藏选项区域 -->
+        <div id="addModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.4);">
+            <div style="background:#fff;padding:20px;width:450px;margin:80px auto;">
+                <h3>新增题目</h3>
+                <label>题型：</label>
+                <select id="q_type" onchange="toggleAddForm()">
+                    <option value="choice">选择题</option>
+                    <option value="essay">主观题</option>
+                </select>
+                <br>
+                <input type="text" id="q_title" placeholder="题干"><br>
+                <div id="choiceArea">
+                    <input type="text" id="q_a" placeholder="选项A"><br>
+                    <input type="text" id="q_b" placeholder="选项B"><br>
+                    <input type="text" id="q_c" placeholder="选项C"><br>
+                    <input type="text" id="q_d" placeholder="选项D"><br>
+                    <input type="text" id="q_ans" placeholder="正确答案A/B/C/D"><br>
+                </div>
+                <select id="q_role">
+                    <option value="student">student</option>
+                </select>
+                <br>
+                <button onclick="submitQuestion()">提交</button>
+                <button onclick="closeAddModal()">关闭</button>
+            </div>
+        </div>
+
+        <!-- 编辑弹窗：切换题型自动显示/隐藏选项区域 -->
+        <div id="editModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.4);">
+            <div style="background:#fff;padding:20px;width:450px;margin:80px auto;">
+                <h3>编辑题目</h3>
+                <input type="hidden" id="edit_id">
+                <label>题型：</label>
+                <select id="edit_type" onchange="toggleEditForm()">
+                    <option value="choice">选择题</option>
+                    <option value="essay">主观题</option>
+                </select>
+                <br>
+                <input type="text" id="edit_title" placeholder="题干"><br>
+                <div id="editChoiceArea">
+                    <input type="text" id="edit_a" placeholder="选项A"><br>
+                    <input type="text" id="edit_b" placeholder="选项B"><br>
+                    <input type="text" id="edit_c" placeholder="选项C"><br>
+                    <input type="text" id="edit_d" placeholder="选项D"><br>
+                    <input type="text" id="edit_ans" placeholder="正确答案A/B/C/D"><br>
+                </div>
+                <select id="edit_role">
+                    <option value="student">student</option>
+                </select>
+                <br>
+                <button onclick="submitEdit()">保存修改</button>
+                <button onclick="closeEditModal()">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 教师答卷记录页面 -->
+    <div id="recordPage" style="display:none;">
+        <h2>答卷记录</h2>
+        <div id="historyList"></div>
+        <button onclick="backToHome()">返回首页</button>
+    </div>
+
+    <!-- 学生：我的答卷记录页面【移到外面，独立一级div！】 -->
+    <div id="myRecordPage" style="display:none;padding:20px;">
+        <h2>我的答题记录</h2>
+        <div id="myRecordListWrap"></div>
+        <div id="myRecordDetailWrap" style="display:none;margin-top:20px;border-top:1px solid #999;padding-top:20px;"></div>
+        <br>
+        <button onclick="backHome()">返回首页</button>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+    <script>
+setUserInfo("{{ session.user.id }}", "{{ user_role }}");
+</script>
+</body>
+</html>

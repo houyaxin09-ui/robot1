@@ -1,0 +1,97 @@
+*{
+    box-sizing: border-box;
+    font-family: "Microsoft Yahei", sans-serif;
+}
+body{
+    max-width: 900px;
+    margin: 30px auto;
+    padding: 0 20px;
+    background-color: #ffffff;
+    color: #222;
+    transition: background 0.3s, color 0.3s;
+}
+body.dark{
+    background-color: #1e1e1e;
+    color: #eee;
+}
+h1,h2,h3{
+    text-align: center;
+}
+button{
+    padding: 7px 14px;
+    margin: 5px;
+    border: none;
+    border-radius: 4px;
+    background: #3478f5;
+    color: white;
+    cursor: pointer;
+    font-size: 14px;
+}
+button:hover{
+    background:#2566dd;
+}
+button:active{
+    background:#1f56bc;
+}
+table{
+    width:100%;
+    border-collapse: collapse;
+    margin:15px 0;
+}
+th,td{
+    padding:8px 10px;
+    text-align:center;
+}
+input,textarea{
+    width:100%;
+    padding:6px;
+    margin:6px 0;
+    border:1px solid #bbb;
+    border-radius:4px;
+    font-size:14px;
+}
+.dark input,.dark textarea{
+    background:#333;
+    color:#fff;
+    border:#555 solid 1px;
+}
+#addModal>div, #editModal>div{
+    border-radius: 8px;
+}
+.dark #addModal>div,.dark #editModal>div{
+    background:#2d2d2d !important;
+}
+#resultText{
+    white-space: pre-wrap;
+    padding:12px;
+    border:1px solid #ccc;
+    border-radius:6px;
+}
+.dark #resultText{
+    border-color:#555;
+}
+#historyList>div{
+    border-radius:6px;
+    padding:12px;
+}
+.dark #historyList>div{
+    border-color:#555;
+}
+pre{
+    white-space: pre-wrap;
+}
+#historyList img{
+    max-width: 280px;
+    border:1px solid #eee;
+    border-radius:4px;
+}
+#historyList a{
+    color:#3478f5;
+}
+.dark #historyList a{
+    color:#589dff;
+}
+#ansPreview a{
+    color:#3478f5;
+}
+
