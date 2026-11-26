@@ -9,3 +9,6 @@ venv/
 *.sqlite
 *.sqlite3
 .DS_Store
+private_exports/
+instance/
+static/upload/

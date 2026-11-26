@@ -9,13 +9,24 @@ from dotenv import load_dotenv
 load_dotenv()
 app = Flask(__name__)
 
+# 项目根目录
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+
+# 数据库保存路径
+USER_DB = os.path.join(BASE_DIR, "user.db")
+QUESTIONS_DB = os.path.join(BASE_DIR, "questions.db")
+
+# 上传文件保存路径
+UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "upload")
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
+
+# Flask 密钥
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
 if not app.secret_key:
     raise RuntimeError("请配置 FLASK_SECRET_KEY 环境变量")
-UPLOAD_FOLDER = "static/upload"
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 # 允许上传的附件后缀
 ALLOW_ATTACH_EXT = {"pdf", "docx", "txt", "jpg", "jpeg", "png"}
 
@@ -69,7 +80,7 @@ def extract_attachment_text(file_path, ext):
 # ========== 数据库初始化 ==========
 def init_all_db():
     # 用户库 user.db（密码哈希，不存明文）
-    db_user = sqlite3.connect("user.db")
+    db_user = sqlite3.connect(USER_DB)
     cur_u = db_user.cursor()
     cur_u.execute('''CREATE TABLE IF NOT EXISTS users(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -94,7 +105,7 @@ def init_all_db():
     db_user.close()
 
     # 题库+答卷库 questions.db
-    db_q = sqlite3.connect("questions.db")
+    db_q = sqlite3.connect(QUESTIONS_DB)
     cur_q = db_q.cursor()
     cur_q.execute('''CREATE TABLE IF NOT EXISTS questions(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -137,7 +148,7 @@ def login():
     if request.method == "POST":
         uname = request.form["username"]
         pwd = request.form["password"]
-        db = sqlite3.connect("user.db")
+        db = sqlite3.connect(USER_DB)
         cur = db.cursor()
         cur.execute("SELECT id, password, role FROM users WHERE username=?", (uname,))
         row = cur.fetchone()
@@ -157,7 +168,7 @@ def logout():
 @app.route("/add_question", methods=["POST"])
 def add_q():
     d = request.get_json()
-    db = sqlite3.connect("questions.db")
+    db = sqlite3.connect(QUESTIONS_DB)
     cur = db.cursor()
     cur.execute("INSERT INTO questions(type,title,A,B,C,D,answer,role) VALUES (?,?,?,?,?,?,?,?)",
                 (d["type"], d["title"], d["A"], d["B"], d["C"], d["D"], d["answer"], d["role"]))
@@ -169,7 +180,7 @@ def add_q():
 @app.route("/edit_question", methods=["POST"])
 def edit_q():
     d = request.get_json()
-    db = sqlite3.connect("questions.db")
+    db = sqlite3.connect(QUESTIONS_DB)
     cur = db.cursor()
     cur.execute("UPDATE questions SET type=?,title=?,A=?,B=?,C=?,D=?,answer=?,role=? WHERE id=?",
                 (d["type"], d["title"], d["A"], d["B"], d["C"], d["D"], d["answer"], d["role"], d["id"]))
@@ -181,7 +192,7 @@ def edit_q():
 @app.route("/del_question", methods=["POST"])
 def del_q():
     d = request.get_json()
-    db = sqlite3.connect("questions.db")
+    db = sqlite3.connect(QUESTIONS_DB)
     cur = db.cursor()
     cur.execute("DELETE FROM questions WHERE id=?", (d["id"],))
     db.commit()
@@ -191,7 +202,7 @@ def del_q():
 # 获取全部题目
 @app.route("/get_questions")
 def get_q():
-    db = sqlite3.connect("questions.db")
+    db = sqlite3.connect(QUESTIONS_DB)
     cur = db.cursor()
     cur.execute("SELECT * FROM questions")
     rows = cur.fetchall()
@@ -365,7 +376,7 @@ def submit_quiz():
     full_report = f"选择题正确率：{rate:.1%}\n\n====AI评语====\n{ai_text}"
     save_content = full_report + "\n【原始作答明细】\n" + detail_text
 
-    db = sqlite3.connect("questions.db")
+    db = sqlite3.connect(QUESTIONS_DB)
     cur = db.cursor()
     cur.execute("INSERT INTO records(uid,content) VALUES (?,?)", (uid, save_content))
     db.commit()
@@ -378,7 +389,7 @@ def get_records():
     # 权限校验：只有教师和管理员可以查看答卷
     if session["user"]["role"] not in ("teacher", "manager"):
         return jsonify([])
-    db = sqlite3.connect("questions.db")
+    db = sqlite3.connect(QUESTIONS_DB)
     cur = db.cursor()
     cur.execute("SELECT id, uid,content FROM records ORDER BY id DESC")
     rows = cur.fetchall()
@@ -397,7 +408,7 @@ def save_score():
     score = float(data["score"])
     comment = data.get("comment","")
 
-    db = sqlite3.connect("questions.db")
+    db = sqlite3.connect(QUESTIONS_DB)
     cur = db.cursor()
     cur.execute('''INSERT INTO score(record_id,qid,score,comment)
                    VALUES (?,?,?,?)
@@ -412,7 +423,7 @@ def save_score():
 def get_score(record_id):
     if session["user"]["role"] not in ("teacher", "manager"):
         return jsonify({})
-    db = sqlite3.connect("questions.db")
+    db = sqlite3.connect(QUESTIONS_DB)
     cur = db.cursor()
     cur.execute("SELECT qid,score,comment FROM score WHERE record_id=?", (record_id,))
     rows = cur.fetchall()
@@ -428,7 +439,7 @@ def my_record_list():
     if "user" not in session or session["user"].get("role") != "student":
         return jsonify({"code":403,"msg":"权限不足"})
     stu_id = session["user"]["id"]
-    conn = sqlite3.connect("questions.db")
+    conn = sqlite3.connect(QUESTIONS_DB)
     cur = conn.cursor()
     cur.execute("SELECT id, create_time FROM records WHERE uid = ? ORDER BY id DESC", (str(stu_id),))
     rows = cur.fetchall()
@@ -447,7 +458,7 @@ def my_record_detail(record_id):
     if "user" not in session or session["user"].get("role") != "student":
         return jsonify({"code":403,"msg":"权限不足"})
     stu_id = session["user"]["id"]
-    conn = sqlite3.connect("questions.db")
+    conn = sqlite3.connect(QUESTIONS_DB)
     cur = conn.cursor()
     # 校验归属，uid存的是字符串
     cur.execute("SELECT content FROM records WHERE id=? AND uid=?", (record_id, str(stu_id)))
