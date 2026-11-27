@@ -1,0 +1,21 @@
+# Render Blueprint：如需用「New → Blueprint」一键部署，保留本文件即可。
+# 已有手动创建的服务不会读这个文件，改环境变量请在 Render 面板里操作。
+services:
+  - type: web
+    name: maturity-assessment
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --timeout 120 --workers 1 --threads 8 --access-logfile -
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: FLASK_SECRET_KEY
+        generateValue: true
+      - key: AI_MODEL
+        value: hy4-flash
+      - key: AI_ENABLED
+        value: "1"
+      - key: AI_API_KEY
+        sync: false        # 在 Render 面板里手动粘贴，不要写进仓库

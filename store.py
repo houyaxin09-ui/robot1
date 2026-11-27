@@ -779,12 +779,16 @@ def touch_login(account_id):
 
 
 def ensure_default_accounts():
-    """建好固定账号（密码 123456），已存在则不改密码。"""
+    """建好固定账号（密码 123456），已存在则不改密码；并发启动时安全。"""
     created = []
     for username, role, display in DEFAULT_ACCOUNTS:
-        if not get_account_by_username(username):
+        if get_account_by_username(username):
+            continue
+        try:
             create_account(username, DEFAULT_PASSWORD, role, display)
             created.append(username)
+        except sqlite3.IntegrityError:
+            continue
     return created
 
 

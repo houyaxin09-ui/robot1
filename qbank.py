@@ -17,30 +17,38 @@ SECTIONS = {"basic": "基本情况", "maturity": "成熟度（量表）"}
 
 # ------------------------------------------------------------------ 播种
 def ensure_seed():
-    """题库为空时，用 content.py 的内置题目播种。返回新增条数。"""
-    if store.count_questions() > 0:
-        return 0
-    added = 0
-    for role, quiz in QUESTIONNAIRES.items():
-        for q in quiz["questions"]:
-            options = None
-            if q["type"] in ("single", "multi"):
-                options = json.dumps(q.get("options", []), ensure_ascii=False)
-            store.add_question(
-                role=role,
-                section=q["section"],
-                qtype=q["type"],
-                title=q["title"],
-                options_json=options,
-                required=1 if q["required"] else 0,
-                scored=1 if (q["type"] == "likert" and q["section"] == "maturity") else 0,
-                dimension=q.get("dimension"),
-                scope="global",
-                no=q["no"],
-                builtin=1,
-            )
-            added += 1
-    return added
+    """题库为空时播种内置题目。返回新增条数。
+
+    用 BEGIN IMMEDIATE 加写锁后再判断是否为空，多 worker 同时启动也不会重复播种。
+    """
+    conn = store.connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT COUNT(*) FROM bank_questions").fetchone()[0] > 0:
+            conn.rollback()
+            return 0
+        added = 0
+        for role, quiz in QUESTIONNAIRES.items():
+            for q in quiz["questions"]:
+                options = None
+                if q["type"] in ("single", "multi"):
+                    options = json.dumps(q.get("options", []), ensure_ascii=False)
+                conn.execute(
+                    "INSERT INTO bank_questions(scope,school,role,section,no,type,title,options_json,"
+                    "required,scored,dimension,active,builtin,created_at)"
+                    " VALUES('global',NULL,?,?,?,?,?,?,?,?,?,1,1,?)",
+                    (role, q["section"], q["no"], q["type"], q["title"], options,
+                     1 if q["required"] else 0,
+                     1 if (q["type"] == "likert" and q["section"] == "maturity") else 0,
+                     q.get("dimension"), store.now_str()))
+                added += 1
+        conn.commit()
+        return added
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def restore_builtin():
