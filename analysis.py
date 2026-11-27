@@ -10,6 +10,7 @@
 大模型分析通过 OpenAI 兼容接口调用（默认腾讯 tokenhub），无 API Key 或调用失败时，
 自动退化为基于规则的要点式分析，保证离线也能出结果。
 """
+import io
 import json
 import os
 import re
@@ -146,6 +147,51 @@ def fallback_analysis(role, scores, meta=None):
     return "\n".join(lines)
 
 
+def extract_material_text(path, ext, limit=3000):
+    """从佐证材料中提取正文，供大模型判断材料内容（失败返回空串）。"""
+    ext = (ext or "").lower()
+    try:
+        if ext == "pdf":
+            from pypdf import PdfReader
+
+            reader = PdfReader(path)
+            parts = []
+            for page in reader.pages[:20]:
+                try:
+                    parts.append(page.extract_text() or "")
+                except Exception:
+                    continue
+                if sum(len(p) for p in parts) > limit:
+                    break
+            text = "\n".join(parts)
+        elif ext in ("docx", "doc"):
+            from docx import Document
+
+            doc = Document(path)
+            parts = [p.text for p in doc.paragraphs if p.text.strip()]
+            for table in doc.tables:
+                for row in table.rows:
+                    cells = [c.text.strip() for c in row.cells if c.text.strip()]
+                    if cells:
+                        parts.append(" | ".join(cells))
+            text = "\n".join(parts)
+        elif ext == "txt":
+            for encoding in ("utf-8-sig", "utf-8", "gbk"):
+                try:
+                    text = io.open(path, encoding=encoding).read()
+                    break
+                except UnicodeDecodeError:
+                    continue
+            else:
+                text = ""
+        else:
+            return ""
+        return (text or "").strip()[:limit]
+    except Exception as exc:  # 扫描件、加密件、老 .doc 都可能失败
+        print("材料正文提取失败：", exc)
+        return ""
+
+
 SYSTEM_PROMPT = (
     "你是中小学教学数字化转型成熟度评估领域的资深研究者。"
     "请依据给定的问卷结构化得分与填答者基本情况，输出中文诊断分析。"
@@ -233,19 +279,29 @@ def analyze_school(school, role_rows, meta=None):
         return None, "failed"
 
 
-def analyze_evidence(school, items, file_names, note=""):
-    """佐证材料完整性分析。items: {no: 标题} 已有文件的清单号集合。"""
+def analyze_evidence(school, items, file_names, note="", excerpts=None):
+    """佐证材料分析。items: 已有文件的清单号集合；excerpts: [(文件名, 正文摘要)]。"""
     if not AI_ENABLED:
         return None, "skipped"
     try:
         have = "、".join(str(i) for i in sorted(items)) or "无"
         missing = "、".join(str(i) for i in range(1, 11) if i not in items) or "无"
+        body = ""
+        if excerpts:
+            chunks = []
+            for name, text in excerpts[:8]:
+                if text:
+                    chunks.append(f"《{name}》节选：\n{text[:1200]}")
+            if chunks:
+                body = "\n\n材料正文节选：\n" + "\n---\n".join(chunks)
         prompt = (
             f"学校：{school}\n学校自述：{note or '无'}\n"
             f"已提交材料的清单编号：{have}\n缺失的清单编号：{missing}\n"
             f"已上传文件名：{'；'.join(file_names[:20]) or '无'}\n"
-            "请输出：一、材料完整性判断；二、与数字化转型成熟度各维度（规划治理、组织保障、"
-            "基础设施、资源建设、数据治理）的对应关系；三、建议补充的材料及优先级。"
+            f"{body}\n"
+            "请输出：一、材料完整性判断（并指出材料正文体现出的亮点或明显缺口）；二、与数字化转型成熟度"
+            "各维度（规划治理、组织保障、基础设施、资源建设、数据治理）的对应关系；三、建议补充的材料及优先级。"
+            "如正文节选为空，不要臆测材料内容。"
         )
         text = _call_llm([
             {"role": "system", "content": SYSTEM_PROMPT},

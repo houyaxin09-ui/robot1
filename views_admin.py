@@ -132,8 +132,10 @@ def evidence_analyze(set_id):
     if not ev:
         abort(404)
     items = {f["item_no"] for f in files}
+    excerpts = [(f["original_name"], f["text_excerpt"] or "") for f in files]
     text, status = analysis.analyze_evidence(ev["school"], items,
-                                             [f["original_name"] for f in files], ev["note"] or "")
+                                             [f["original_name"] for f in files],
+                                             ev["note"] or "", excerpts)
     if status == "done":
         store.update_evidence_ai(set_id, text, status)
         return jsonify({"ok": True, "status": status, "text": text})
@@ -477,8 +479,10 @@ def import_evidence():
         if not 1 <= item_no <= 10:
             item_no = 0
         stored = store.new_code("E") + "." + ext
-        f.save(os.path.join(upload_dir, stored))
-        saved.append((item_no, f.filename, stored, os.path.getsize(os.path.join(upload_dir, stored))))
+        path = os.path.join(upload_dir, stored)
+        f.save(path)
+        excerpt = analysis.extract_material_text(path, ext)
+        saved.append((item_no, f.filename, stored, os.path.getsize(path), excerpt))
         if item_no:
             item_status[str(item_no)] = "submitted"
 
@@ -491,8 +495,8 @@ def import_evidence():
                                    contact=(request.form.get("contact") or "").strip(),
                                    note=(request.form.get("note") or "后台批量导入").strip(),
                                    item_status=item_status)
-    for item_no, original, stored, size in saved:
-        store.add_evidence_file(ev["id"], item_no, original, stored, size)
+    for item_no, original, stored, size, excerpt in saved:
+        store.add_evidence_file(ev["id"], item_no, original, stored, size, excerpt)
     store.add_import("evidence", "批量上传", len(saved), school)
     flash(f"已归档 {len(saved)} 个文件到 {school} 的佐证材料（编号 {ev['code']}）", "success")
     return redirect(url_for("admin.evidence_detail", set_id=ev["id"]))

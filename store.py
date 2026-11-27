@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS evidence_files(
     original_name TEXT NOT NULL,
     stored_name TEXT NOT NULL,
     size INTEGER DEFAULT 0,
+    text_excerpt TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -350,13 +351,13 @@ def create_evidence_set(school, district="", contact="", note="", item_status=No
         conn.close()
 
 
-def add_evidence_file(set_id, item_no, original_name, stored_name, size=0):
+def add_evidence_file(set_id, item_no, original_name, stored_name, size=0, text_excerpt=""):
     conn = connect()
     try:
         conn.execute(
-            "INSERT INTO evidence_files(set_id,item_no,original_name,stored_name,size,created_at)"
-            " VALUES(?,?,?,?,?,?)",
-            (set_id, item_no, original_name, stored_name, size, now_str()))
+            "INSERT INTO evidence_files(set_id,item_no,original_name,stored_name,size,text_excerpt,created_at)"
+            " VALUES(?,?,?,?,?,?,?)",
+            (set_id, item_no, original_name, stored_name, size, text_excerpt, now_str()))
         conn.commit()
     finally:
         conn.close()

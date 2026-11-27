@@ -142,6 +142,30 @@ class MaturityAppTest(unittest.TestCase):
         self.assertTrue(sets)
         self.assertEqual(sets[0]["file_count"], 2)
 
+    def test_evidence_extracts_docx_text(self):
+        """上传 Word 佐证材料时应提取正文，供后续大模型判断材料内容。"""
+        from docx import Document
+
+        doc = Document()
+        doc.add_paragraph("学校教学数字化转型三年规划（2026-2028）")
+        doc.add_paragraph("目标：实现三个年级智慧课堂常态化应用。")
+        buf = io.BytesIO()
+        doc.save(buf)
+        buf.seek(0)
+
+        data = {
+            "school": "正文提取中学",
+            "item1": (buf, "1_规划文本.docx"),
+        }
+        resp = self.client.post("/evidence", data=data, content_type="multipart/form-data")
+        self.assertEqual(resp.status_code, 302)
+
+        sets = [s for s in store.list_evidence_sets() if s["school"] == "正文提取中学"]
+        self.assertTrue(sets)
+        _, files = store.get_evidence_set(sets[0]["id"])
+        self.assertTrue(files[0]["text_excerpt"])
+        self.assertIn("数字化转型三年规划", files[0]["text_excerpt"])
+
     def test_evidence_rejects_empty_submit(self):
         resp = self.client.post("/evidence", data={"school": "测试中学"},
                                 content_type="multipart/form-data")

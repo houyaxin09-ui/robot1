@@ -198,7 +198,8 @@ def evidence():
                     os.remove(path)
                     rejected.append(f"{f.filename}（超过 {MAX_EVIDENCE_MB}MB）")
                     continue
-                saved.append((item["no"], f.filename, stored, size))
+                excerpt = analysis.extract_material_text(path, ext)
+                saved.append((item["no"], f.filename, stored, size, excerpt))
 
         if not saved:
             reason = "；".join(rejected) if rejected else "请至少上传一份材料"
@@ -208,8 +209,8 @@ def evidence():
 
         ev = store.create_evidence_set(school=school, district=district, contact=contact,
                                        note=note, item_status=item_status)
-        for item_no, original, stored, size in saved:
-            store.add_evidence_file(ev["id"], item_no, original, stored, size)
+        for item_no, original, stored, size, excerpt in saved:
+            store.add_evidence_file(ev["id"], item_no, original, stored, size, excerpt)
         store.add_import("evidence", "在线提交", len(saved), f"{school} 佐证材料")
         return redirect(url_for("public.evidence_done", code=ev["code"]))
 
