@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}我的记录 · {{ role_info.label }}{% endblock %}
+
+{% block headnav %}
+  <a class="nav-link" href="{{ url_for('public.home') }}">我的首页</a>
+{% endblock %}
+
+{% block content %}
+<h1 class="page-title">我的答卷与材料</h1>
+<p class="muted small">账号 {{ current_user.username }}{% if current_user.school %}｜{{ current_user.school }}{% endif %}</p>
+
+<section class="panel">
+  <h2 class="panel-title">答卷记录（{{ submissions|length }} 份）</h2>
+  {% if submissions %}
+  <table class="table">
+    <thead><tr><th>编号</th><th>学校</th><th>综合得分</th><th>等级</th><th>分析</th><th>提交时间</th><th></th></tr></thead>
+    <tbody>
+      {% for s in submissions %}
+      <tr>
+        <td class="nowrap">{{ s.code }}</td>
+        <td>{{ s.school or '—' }}</td>
+        <td>{{ s.total if s.total is not none else '—' }}</td>
+        <td>{{ s.level_code or '—' }}</td>
+        <td class="small">{{ {'done': '已生成', 'failed': '失败', 'pending': '生成中', 'none': '未生成', 'skipped': '未启用'}.get(s.ai_status, s.ai_status) }}</td>
+        <td class="nowrap small">{{ s.created_at }}</td>
+        <td><a class="btn btn-ghost btn-sm" href="{{ url_for('public.result', code=s.code) }}">查看</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">暂无答卷记录。</p>
+  {% endif %}
+</section>
+
+{% if materials %}
+<section class="panel">
+  <h2 class="panel-title">佐证材料批次（{{ materials|length }} 批）</h2>
+  <table class="table">
+    <thead><tr><th>编号</th><th>学校</th><th>文件数</th><th>提交时间</th><th></th></tr></thead>
+    <tbody>
+      {% for m in materials %}
+      <tr>
+        <td class="nowrap">{{ m.code }}</td>
+        <td>{{ m.school }}</td>
+        <td>{{ m.file_count }}</td>
+        <td class="nowrap small">{{ m.created_at }}</td>
+        <td><a class="btn btn-ghost btn-sm" href="{{ url_for('public.evidence_done', code=m.code) }}">查看</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

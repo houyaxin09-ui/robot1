@@ -46,7 +46,13 @@ def main():
     args = parser.parse_args()
 
     store.init_db()
+    store.ensure_default_accounts()
     schools = [s.strip() for s in args.schools.split(",") if s.strip()]
+    accounts = {role: store.get_account_by_username(username)
+                for role, username in (("teacher", "teacher"),
+                                       ("education_manager", "education_manager"),
+                                       ("student", "student"),
+                                       ("school_admin", "school"))}
     total = 0
 
     for school in schools:
@@ -58,7 +64,7 @@ def main():
                 respondent = store.create_respondent(
                     role=role, school=school,
                     district=random.choice(["城市", "县城", "乡镇"]),
-                    contact="")
+                    contact="", account_id=(accounts.get(role) or {}).get("id"))
                 text = analysis.fallback_analysis(role, scores, {"school": school})
                 store.add_submission(
                     respondent_id=respondent["id"], role=role, answers=answers,
@@ -70,14 +76,15 @@ def main():
 
         ev = store.create_evidence_set(school=school, district="陕西省", contact="教务处",
                                        note="演示数据：材料部分提交",
-                                       item_status={str(i): "submitted" for i in range(1, 7)})
+                                       item_status={str(i): "submitted" for i in range(1, 7)},
+                                       account_id=(accounts.get("school_admin") or {}).get("id"))
         for item_no in range(1, 7):
             store.add_evidence_file(ev["id"], item_no, f"{item_no}_演示材料.pdf",
                                     f"demo-{ev['id']}-{item_no}.pdf", 1024)
         print(f"{school}: 答卷 {args.count * 3} 份，佐证材料 1 批（6 项）")
 
     print(f"完成，共写入 {total} 份答卷。")
-    print("查看：python app.py 后打开 http://127.0.0.1:5000/admin/login（manager / 123456）")
+    print("查看：python app.py 后打开 http://127.0.0.1:5000/login，用 teacher / school / manager（密码 123456）分别登录")
 
 
 if __name__ == "__main__":

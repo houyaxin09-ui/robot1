@@ -268,3 +268,33 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(47, 111, 237
 @media (prefers-color-scheme: dark) {
   /* 微信内多为浅色，默认仍以浅色为主；这里只做温和的深色适配 */
 }
+/* ================= 登录页 ================= */
+.login-wrap { max-width: 440px; margin: 4vh auto 0; }
+.login-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: var(--shadow); }
+.login-form { margin-top: 14px; }
+.login-help { margin-top: 16px; font-size: .85rem; color: var(--ink-2); }
+.login-help summary { cursor: pointer; color: var(--accent); }
+.table.compact th, .table.compact td { padding: 6px 8px; }
+.login-foot { text-align: center; margin-top: 18px; }
+
+/* ================= 身份首页 ================= */
+.home-head {
+  display: flex; gap: 18px; justify-content: space-between; align-items: center; flex-wrap: wrap;
+  background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--accent, var(--accent));
+  border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); margin-bottom: 4px;
+}
+.home-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.nav-user { font-size: .85rem; color: var(--ink-2); white-space: nowrap; }
+.badge { font-size: .72rem; padding: 2px 8px; border-radius: 20px; display: inline-block; }
+.badge.ok { background: #e9f7ef; color: #166534; }
+.badge.off { background: #fdeaea; color: #991b1b; }
+.tiny-input { width: 92px; display: inline-block; padding: 4px 8px; font-size: .8rem; }
+@media (max-width: 760px) {
+  .nav-user { display: none; }
+  .login-wrap { margin-top: 2vh; }
+}
+/* 账号管理表格微调 */
+.badge { white-space: nowrap; }
+.tiny-input { width: 76px; }
+td.actions { white-space: normal; min-width: 210px; }
+td.actions .inline-form { display: inline-flex; gap: 4px; align-items: center; margin: 2px 4px 2px 0; }

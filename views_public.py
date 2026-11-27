@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""公开端路由：入口页、三类问卷、结果页、佐证材料提交。"""
+"""公开端路由：登录、身份首页、三类问卷、结果页、佐证材料提交。
+
+所有填写与查看动作都必须先登录；账号身份决定能看到什么。
+"""
 import json
 import os
 import threading
@@ -8,13 +11,13 @@ import uuid
 from flask import (
     Blueprint, abort, current_app, flash, redirect, render_template, request, url_for,
 )
-from werkzeug.utils import secure_filename
 
 import analysis
+import auth
 import store
 from content import (
     ALLOWED_EVIDENCE_EXT, EVIDENCE_ACCEPT, EVIDENCE_ITEMS, MAX_EVIDENCE_MB,
-    QUESTIONNAIRE_ROLES, QUESTIONNAIRES, ROLES, likert_questions, public_roles,
+    QUESTIONNAIRE_ROLES, QUESTIONNAIRES, ROLES, likert_questions,
 )
 from exports import answer_rows
 
@@ -27,26 +30,80 @@ def _upload_dir():
     return path
 
 
-# ------------------------------------------------------------------ 入口页
+def _can_view(account, owner_account_id):
+    """本人或管理员可查看。问卷星导入的数据没有归属账号，仅管理员可看。"""
+    if not account:
+        return False
+    return auth.is_admin(account) or (owner_account_id is not None
+                                      and owner_account_id == account["id"])
+
+
+# ------------------------------------------------------------------ 登录
 @bp.route("/")
 def index():
-    stats = store.dashboard_stats()
-    role_counts = {role: stats["by_role"].get(role, {}).get("count", 0) for role in ROLES}
-    # 学校身份的计数用“材料批次”而不是答卷数
-    role_counts["school_admin"] = stats["total_evidence"]
+    if auth.current_account():
+        return redirect(url_for("public.home"))
+    return redirect(url_for("public.login"))
+
+
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    if auth.current_account():
+        return redirect(url_for("public.home"))
+
+    if request.method == "POST":
+        from werkzeug.security import check_password_hash
+
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        account = store.get_account_by_username(username)
+
+        if not account or not check_password_hash(account["password_hash"], password):
+            flash("账号或密码不正确", "error")
+        elif account.get("status") != "active":
+            flash("该账号已停用，请联系课题组管理员", "error")
+        else:
+            auth.login_account(account)
+            if auth.is_admin(account):
+                return redirect(url_for("admin.dashboard"))
+            nxt = request.args.get("next")
+            return redirect(nxt if nxt and nxt.startswith("/") else url_for("public.home"))
+
+    return render_template("login.html", roles=ROLES)
+
+
+@bp.route("/logout")
+def logout():
+    auth.logout_account()
+    flash("已退出登录", "success")
+    return redirect(url_for("public.login"))
+
+
+# ------------------------------------------------------------------ 身份首页
+@bp.route("/home")
+@auth.login_required
+def home():
+    account = auth.current_account()
+    if auth.is_admin(account):
+        return redirect(url_for("admin.dashboard"))
+
+    role = account["role"]
+    links = store.get_links()
     return render_template(
-        "landing.html",
-        roles=public_roles(),
-        links=store.get_links(),
-        role_counts=role_counts,
-        total_submissions=stats["total_submissions"],
-        total_evidence=stats["total_evidence"],
+        "home.html",
+        account=account,
+        role_info=ROLES.get(role, {}),
+        submissions=store.list_submissions_by_account(account["id"]),
+        materials=(store.list_evidence_sets_by_account(account["id"])
+                   if role == "school_admin" else []),
+        links=links,
+        ext_key="wjx_" + role if role in QUESTIONNAIRE_ROLES else "evidence_collect",
+        can_fill=role in QUESTIONNAIRE_ROLES,
     )
 
 
 # ------------------------------------------------------------------ 问卷
 def _collect_answers(role):
-    """返回 (answers, missing_nos)。缺填的题号会回传给页面。"""
     answers, missing = {}, []
     for q in QUESTIONNAIRES[role]["questions"]:
         name = f"q{q['no']}"
@@ -72,9 +129,14 @@ def _collect_answers(role):
 
 
 @bp.route("/q/<role>", methods=["GET", "POST"])
+@auth.login_required
 def questionnaire(role):
+    account = auth.current_account()
     if role not in QUESTIONNAIRE_ROLES:
         abort(404)
+    if account["role"] != role:
+        abort(403)
+
     quiz = QUESTIONNAIRES[role]
     info = ROLES[role]
 
@@ -96,16 +158,21 @@ def questionnaire(role):
                 "questionnaire.html", role=role, info=info, quiz=quiz,
                 answers=answers, missing=missing, errors=errors,
                 form={"school": school, "district": district, "contact": contact},
+                account=account,
             ), 400
 
-        respondent = store.create_respondent(role=role, school=school, district=district, contact=contact)
+        if school != (account.get("school") or "") or district != (account.get("district") or ""):
+            store.update_account(account["id"], school=school, district=district)
+
+        respondent = store.create_respondent(
+            role=role, school=school, district=district, contact=contact,
+            account_id=account["id"])
         scores = analysis.score_submission(role, answers)
         submission_id = store.add_submission(
             respondent_id=respondent["id"], role=role, answers=answers,
             scores=scores, total=scores["total"], level_code=scores["level"]["code"],
             channel="online",
         )
-        # 大模型分析放到后台线程，避免提交页等待过久
         meta = {"school": school, "district": district}
         threading.Thread(
             target=_background_analysis, args=(submission_id, role, answers, scores, meta), daemon=True
@@ -114,7 +181,9 @@ def questionnaire(role):
 
     return render_template(
         "questionnaire.html", role=role, info=info, quiz=quiz, answers={}, missing=[],
-        errors=[], form={"school": "", "district": "", "contact": ""},
+        errors=[], account=account,
+        form={"school": account.get("school") or "",
+              "district": account.get("district") or "", "contact": ""},
     )
 
 
@@ -132,10 +201,14 @@ def _background_analysis(submission_id, role, answers, scores, meta):
 
 # ------------------------------------------------------------------ 结果页
 @bp.route("/r/<code>")
+@auth.login_required
 def result(code):
+    account = auth.current_account()
     sub = store.get_submission_by_code(code)
     if not sub:
         abort(404)
+    if not _can_view(account, sub["account_id"]):
+        abort(403)
     answers = json.loads(sub["answers_json"] or "{}")
     scores = analysis.parse_scores(sub["scores_json"]) or analysis.score_submission(sub["role"], answers)
     return render_template(
@@ -146,10 +219,14 @@ def result(code):
 
 
 @bp.route("/r/<code>/analyze", methods=["POST"])
+@auth.login_required
 def analyze_now(code):
+    account = auth.current_account()
     sub = store.get_submission_by_code(code)
     if not sub:
         return {"ok": False, "msg": "找不到答卷"}, 404
+    if not _can_view(account, sub["account_id"]):
+        return {"ok": False, "msg": "无权操作"}, 403
     answers = json.loads(sub["answers_json"] or "{}")
     scores = analysis.parse_scores(sub["scores_json"]) or analysis.score_submission(sub["role"], answers)
     meta = {"school": sub["school"], "district": sub["district"]}
@@ -159,16 +236,23 @@ def analyze_now(code):
 
 
 @bp.route("/r/<code>/status")
+@auth.login_required
 def result_status(code):
+    account = auth.current_account()
     sub = store.get_submission_by_code(code)
     if not sub:
         return {"ok": False}, 404
+    if not _can_view(account, sub["account_id"]):
+        return {"ok": False}, 403
     return {"ok": True, "status": sub["ai_status"], "text": sub["ai_analysis"] or ""}
 
 
 # ------------------------------------------------------------------ 佐证材料
 @bp.route("/evidence", methods=["GET", "POST"])
+@auth.role_required("school_admin")
 def evidence():
+    account = auth.current_account()
+
     if request.method == "POST":
         school = (request.form.get("school") or "").strip()
         district = (request.form.get("district") or "").strip()
@@ -177,7 +261,8 @@ def evidence():
         if not school:
             flash("请填写学校名称", "error")
             return render_template("evidence.html", items=EVIDENCE_ITEMS, form=request.form,
-                                   limit_mb=MAX_EVIDENCE_MB, accept=EVIDENCE_ACCEPT), 400
+                                   limit_mb=MAX_EVIDENCE_MB, accept=EVIDENCE_ACCEPT,
+                                   account=account), 400
 
         saved, rejected, item_status = [], [], {}
         upload_dir = _upload_dir()
@@ -205,26 +290,52 @@ def evidence():
             reason = "；".join(rejected) if rejected else "请至少上传一份材料"
             flash(f"未保存任何文件：{reason}", "error")
             return render_template("evidence.html", items=EVIDENCE_ITEMS, form=request.form,
-                                   limit_mb=MAX_EVIDENCE_MB, accept=EVIDENCE_ACCEPT), 400
+                                   limit_mb=MAX_EVIDENCE_MB, accept=EVIDENCE_ACCEPT,
+                                   account=account), 400
 
+        if school != (account.get("school") or ""):
+            store.update_account(account["id"], school=school,
+                                 district=district or account.get("district"))
         ev = store.create_evidence_set(school=school, district=district, contact=contact,
-                                       note=note, item_status=item_status)
+                                       note=note, item_status=item_status,
+                                       account_id=account["id"])
         for item_no, original, stored, size, excerpt in saved:
             store.add_evidence_file(ev["id"], item_no, original, stored, size, excerpt)
         store.add_import("evidence", "在线提交", len(saved), f"{school} 佐证材料")
         return redirect(url_for("public.evidence_done", code=ev["code"]))
 
-    return render_template("evidence.html", items=EVIDENCE_ITEMS, form={},
-                           limit_mb=MAX_EVIDENCE_MB, accept=EVIDENCE_ACCEPT)
+    return render_template("evidence.html", items=EVIDENCE_ITEMS,
+                           form={"school": account.get("school") or "",
+                                 "district": account.get("district") or "",
+                                 "contact": "", "note": ""},
+                           limit_mb=MAX_EVIDENCE_MB, accept=EVIDENCE_ACCEPT, account=account)
 
 
 @bp.route("/evidence/<code>")
+@auth.login_required
 def evidence_done(code):
+    account = auth.current_account()
     ev, files = store.get_evidence_set_by_code(code)
     if not ev:
         abort(404)
+    if not _can_view(account, ev["account_id"]):
+        abort(403)
     counts = {}
     for f in files:
         counts[f["item_no"]] = counts.get(f["item_no"], 0) + 1
     return render_template("evidence_done.html", ev=ev, files=files, counts=counts,
                            items=EVIDENCE_ITEMS)
+
+
+@bp.route("/my/records")
+@auth.login_required
+def my_records():
+    account = auth.current_account()
+    if auth.is_admin(account):
+        return redirect(url_for("admin.dashboard"))
+    return render_template(
+        "my_records.html", account=account, role_info=ROLES.get(account["role"], {}),
+        submissions=store.list_submissions_by_account(account["id"]),
+        materials=(store.list_evidence_sets_by_account(account["id"])
+                   if account["role"] == "school_admin" else []),
+    )

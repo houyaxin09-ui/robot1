@@ -1,0 +1,73 @@
+{% extends "admin_base.html" %}
+{% block title %}账号管理{% endblock %}
+{% block admin %}
+<h1 class="page-title">账号管理</h1>
+<p class="muted small">
+  默认固定账号已自动创建（密码 {{ default_password }}）：manager / teacher / education_manager / student / school。
+  新增账号后把账号与密码发给填答者即可；同一账号可多次填写。
+</p>
+
+<section class="panel">
+  <h2 class="panel-title">新增单个账号</h2>
+  <form method="post" action="{{ url_for('admin.account_add') }}" class="grid-2">
+    <label class="field"><span class="field-label">账号 <b class="req">*</b></span>
+      <input type="text" name="username" required placeholder="例如 teacher02"></label>
+    <label class="field"><span class="field-label">密码</span>
+      <input type="text" name="password" placeholder="留空则为 {{ default_password }}"></label>
+    <label class="field"><span class="field-label">身份 <b class="req">*</b></span>
+      <select name="role">
+        {% for key, info in roles.items() %}
+        <option value="{{ key }}">{{ info.label }}{% if info.kind == 'questionnaire' %} · {{ info.paper }}{% endif %}</option>
+        {% endfor %}
+      </select></label>
+    <label class="field"><span class="field-label">显示名称</span>
+      <input type="text" name="display_name" placeholder="例如 张老师"></label>
+    <label class="field"><span class="field-label">学校</span>
+      <input type="text" name="school" placeholder="例如 XX市第X中学"></label>
+    <label class="field"><span class="field-label">地区</span>
+      <input type="text" name="district" placeholder="例如 陕西省西安市"></label>
+    <div><button class="btn btn-primary" type="submit">创建账号</button></div>
+  </form>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title">批量导入账号（CSV）</h2>
+  <p class="muted small">
+    列顺序：<code>账号,密码,身份,姓名,学校,地区</code>（后三列可空；身份可写 teacher / education_manager / student / school_admin，也可写中文“教师/管理者/学生/学校”）。
+  </p>
+  <form method="post" action="{{ url_for('admin.account_import') }}" enctype="multipart/form-data" class="btn-row">
+    <input type="file" name="file" accept=".csv,.xlsx" required>
+    <button class="btn btn-primary btn-sm" type="submit">导入</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title">账号列表（{{ accounts|length }} 个）</h2>
+  <table class="table">
+    <thead><tr><th>账号</th><th>身份</th><th>显示名称</th><th>学校</th><th>状态</th><th>最近登录</th><th>操作</th></tr></thead>
+    <tbody>
+      {% for a in accounts %}
+      <tr>
+        <td class="actions">{{ a.username }}</td>
+        <td class="small">{{ roles.get(a.role, {}).get('short', a.role) }}</td>
+        <td class="small">{{ a.display_name or '' }}</td>
+        <td class="small">{{ a.school or '' }}</td>
+        <td>{% if a.status == 'active' %}<span class="badge ok">启用</span>{% else %}<span class="badge off">停用</span>{% endif %}</td>
+        <td class="small nowrap">{{ a.last_login_at or '—' }}</td>
+        <td class="actions">
+          <form method="post" action="{{ url_for('admin.account_reset', account_id=a.id) }}" class="inline-form">
+            <input type="text" name="password" placeholder="{{ default_password }}" class="tiny-input">
+            <button class="btn btn-ghost btn-sm" type="submit">重置密码</button>
+          </form>
+          {% if a.username != 'manager' %}
+          <form method="post" action="{{ url_for('admin.account_toggle', account_id=a.id) }}" class="inline-form">
+            <button class="btn btn-ghost btn-sm" type="submit">{{ '停用' if a.status == 'active' else '启用' }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

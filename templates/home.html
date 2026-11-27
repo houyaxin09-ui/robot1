@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}我的首页 · {{ role_info.label }}{% endblock %}
+{% block bodyclass %}page-home{% endblock %}
+
+{% block content %}
+<section class="home-head" style="--accent: {{ role_info.accent }}">
+  <div>
+    <p class="eyebrow">{{ role_info.label }} · {{ role_info.paper }}</p>
+    <h1>{{ current_user.display_name }}，欢迎</h1>
+    <p class="muted">
+      账号：{{ current_user.username }}
+      {% if current_user.school %}｜学校：{{ current_user.school }}{% endif %}
+      {% if current_user.district %}｜{{ current_user.district }}{% endif %}
+    </p>
+    <p class="muted small">
+      {% if can_fill %}本问卷可多次填写，每次都会生成一份独立结果；建议在稳定网络下完成（约 5-10 分钟）。{% else %}
+      请按 10 项清单提交材料，支持 Word/PDF/图片；未备齐可先提交，之后继续补充。{% endif %}
+    </p>
+  </div>
+  <div class="home-actions">
+    {% if can_fill %}
+      <a class="btn btn-primary btn-lg" href="{{ url_for('public.questionnaire', role=current_user.role) }}">填写问卷</a>
+    {% else %}
+      <a class="btn btn-primary btn-lg" href="{{ url_for('public.evidence') }}">提交佐证材料</a>
+    {% endif %}
+    {% set ext = links.get(ext_key) %}
+    {% if ext and ext.url %}
+      <a class="btn btn-ghost" href="{{ ext.url }}" target="_blank" rel="noopener">
+        {{ '问卷星填写' if can_fill else '小程序／文档提交' }}
+      </a>
+    {% endif %}
+  </div>
+</section>
+
+{% if can_fill %}
+<section class="panel">
+  <div class="panel-head">
+    <h2 class="panel-title">我的答卷</h2>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('public.my_records') }}">全部记录</a>
+  </div>
+  {% if submissions %}
+  <table class="table">
+    <thead><tr><th>编号</th><th>学校</th><th>得分</th><th>等级</th><th>分析</th><th>提交时间</th><th></th></tr></thead>
+    <tbody>
+      {% for s in submissions[:5] %}
+      <tr>
+        <td class="nowrap">{{ s.code }}</td>
+        <td>{{ s.school or '—' }}</td>
+        <td>{{ s.total if s.total is not none else '—' }}</td>
+        <td>{{ s.level_code or '—' }}</td>
+        <td class="small">{{ {'done': '已生成', 'failed': '失败', 'pending': '生成中', 'none': '未生成', 'skipped': '未启用'}.get(s.ai_status, s.ai_status) }}</td>
+        <td class="nowrap small">{{ s.created_at }}</td>
+        <td><a class="btn btn-ghost btn-sm" href="{{ url_for('public.result', code=s.code) }}">查看结果</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">还没有提交过问卷，点击上方「填写问卷」开始。</p>
+  {% endif %}
+</section>
+{% else %}
+<section class="panel">
+  <div class="panel-head">
+    <h2 class="panel-title">我的材料提交</h2>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('public.my_records') }}">全部记录</a>
+  </div>
+  {% if materials %}
+  <table class="table">
+    <thead><tr><th>材料编号</th><th>学校</th><th>文件数</th><th>提交时间</th><th></th></tr></thead>
+    <tbody>
+      {% for m in materials[:5] %}
+      <tr>
+        <td class="nowrap">{{ m.code }}</td>
+        <td>{{ m.school }}</td>
+        <td>{{ m.file_count }}</td>
+        <td class="nowrap small">{{ m.created_at }}</td>
+        <td><a class="btn btn-ghost btn-sm" href="{{ url_for('public.evidence_done', code=m.code) }}">查看</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">还没有提交过材料，点击上方「提交佐证材料」开始。</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2 class="panel-title">评估说明</h2>
+  <ul class="plain-list">
+    <li>{{ role_info.intro }}</li>
+    <li>问卷匿名填写，不采集姓名；学校名称仅用于按学校汇总成熟度。</li>
+    <li>结果包含成熟度得分（L1 起步期 ~ L5 引领期）、四个维度得分与大模型诊断分析。</li>
+    <li>如需更换身份，请退出后使用对应账号登录。</li>
+  </ul>
+</section>
+{% endblock %}

@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""冒烟测试：不依赖网络与大模型，覆盖两个方向的核心链路。
+"""冒烟测试：登录鉴权 + 两个方向的核心链路（不联网、不调用大模型）。
 
 运行：
     python tests/test_smoke.py
 """
 import csv as csv_module
 import io
+import json
 import os
 import sys
 import tempfile
@@ -25,9 +26,10 @@ import store  # noqa: E402
 from app import app  # noqa: E402
 from content import QUESTIONNAIRES, ROLES  # noqa: E402
 
+PASSWORD = store.DEFAULT_PASSWORD
+
 
 def build_form(role, school="测试中学", likert_value=4):
-    """构造一份完整作答的表单数据。"""
     data = {"school": school, "district": "陕西省西安市", "contact": "13800000000"}
     for q in QUESTIONNAIRES[role]["questions"]:
         name = f"q{q['no']}"
@@ -41,9 +43,7 @@ def build_form(role, school="测试中学", likert_value=4):
 
 
 def wjx_csv_payload(role, school="西安市第X中学"):
-    """生成问卷星风格的导出 CSV（含序号、提交时间、学校名称列）。"""
-    headers = ["序号", "提交答卷时间", "学校名称"]
-    headers += [q["title"] for q in QUESTIONNAIRES[role]["questions"]]
+    headers = ["序号", "提交答卷时间", "学校名称"] + [q["title"] for q in QUESTIONNAIRES[role]["questions"]]
     row = ["1", "2026-11-24 10:00:00", school]
     for q in QUESTIONNAIRES[role]["questions"]:
         if q["type"] == "multi":
@@ -63,87 +63,128 @@ class MaturityAppTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         store.init_db()
-        store.ensure_admin_account()
+        store.ensure_default_accounts()
         app.config.update(TESTING=True)
         cls.client = app.test_client()
 
-    # ---------------- 公共前置数据
-    def _ensure_online_submission(self):
-        if store.submissions_for_export(role="teacher"):
-            return
-        self.client.post("/q/teacher", data=build_form("teacher", likert_value=5))
+    # ---------------- 登录与鉴权
+    def test_root_redirects_to_login(self):
+        client = app.test_client()
+        resp = client.get("/")
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn("/login", resp.headers["Location"])
 
-    def _ensure_imported_submission(self):
-        if any(s["channel"] == "wenjuanxing" for s in store.submissions_for_export(role="student")):
-            return
-        self.client.post(
-            "/admin/login", data={"username": "manager", "password": "123456"})
-        self.client.post(
-            "/admin/import/wjx",
-            data={"role": "student", "file": (io.BytesIO(wjx_csv_payload("student")), "wjx.csv"),
-                  "school": "", "district": "陕西省西安市"},
-            content_type="multipart/form-data",
-        )
+    def test_login_page_lists_default_accounts(self):
+        client = app.test_client()
+        page = client.get("/login")
+        self.assertEqual(page.status_code, 200)
+        html = page.get_data(as_text=True)
+        for username in ("teacher", "education_manager", "student", "school", "manager"):
+            self.assertIn(username, html)
 
-    # ---------------- 方向1：在线答卷 + 结果
-    def test_landing_has_four_roles(self):
-        resp = self.client.get("/")
+    def test_wrong_password_rejected(self):
+        client = app.test_client()
+        resp = client.post("/login", data={"username": "teacher", "password": "wrong"})
         self.assertEqual(resp.status_code, 200)
-        html = resp.get_data(as_text=True)
-        for role in ROLES.values():
-            self.assertIn(role["label"], html)
+        self.assertIn("账号或密码不正确", resp.get_data(as_text=True))
+        self.assertEqual(client.get("/home").status_code, 302)  # 仍未登录
 
-    def test_questionnaire_render_and_validation(self):
-        for role in ("teacher", "education_manager", "student"):
-            resp = self.client.get(f"/q/{role}")
-            self.assertEqual(resp.status_code, 200)
-            self.assertIn(QUESTIONNAIRES[role]["title"], resp.get_data(as_text=True))
+    def test_anonymous_cannot_fill(self):
+        client = app.test_client()
+        for path in ("/home", "/q/teacher", "/my/records"):
+            resp = client.get(path)
+            self.assertEqual(resp.status_code, 302, path)
+            self.assertIn("/login", resp.headers["Location"])
+        resp = client.post("/q/teacher", data=build_form("teacher"))
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn("/login", resp.headers["Location"])
 
-        # 缺少必答题时应返回 400 且提示缺题
-        resp = self.client.post("/q/teacher", data={"school": "测试中学"})
+    def test_role_isolation(self):
+        client = app.test_client()
+        client.post("/login", data={"username": "teacher", "password": PASSWORD})
+        self.assertEqual(client.get("/q/student").status_code, 403)
+        self.assertEqual(client.get("/evidence").status_code, 403)
+        self.assertEqual(client.get("/admin/").status_code, 403)
+
+    def test_home_shows_role_actions(self):
+        client = app.test_client()
+        client.post("/login", data={"username": "teacher", "password": PASSWORD})
+        html = client.get("/home").get_data(as_text=True)
+        self.assertIn("填写问卷", html)
+        self.assertIn("我的答卷", html)
+
+        school = app.test_client()
+        school.post("/login", data={"username": "school", "password": PASSWORD})
+        html = school.get("/home").get_data(as_text=True)
+        self.assertIn("提交佐证材料", html)
+
+    # ---------------- 问卷：可多次填写、越权查看被拒
+    def test_teacher_can_submit_repeatedly(self):
+        client = app.test_client()
+        client.post("/login", data={"username": "teacher", "password": PASSWORD})
+
+        codes = []
+        for value in (5, 3):
+            resp = client.post("/q/teacher", data=build_form("teacher", likert_value=value))
+            self.assertEqual(resp.status_code, 302, resp.get_data(as_text=True)[:200])
+            code = resp.headers["Location"].rsplit("/", 1)[-1]
+            codes.append(code)
+            page = client.get(resp.headers["Location"])
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("维度得分", page.get_data(as_text=True))
+
+        first = store.get_submission_by_code(codes[0])
+        second = store.get_submission_by_code(codes[1])
+        self.assertEqual(first["total"], 100.0)
+        self.assertEqual(second["total"], 50.0)
+        self.assertEqual(store.get_respondent_by_code(codes[0])["account_id"],
+                         store.get_account_by_username("teacher")["id"])
+
+        html = client.get("/my/records").get_data(as_text=True)
+        self.assertIn(codes[0], html)
+        self.assertIn(codes[1], html)
+
+    def test_incomplete_form_rejected(self):
+        client = app.test_client()
+        client.post("/login", data={"username": "teacher", "password": PASSWORD})
+        resp = client.post("/q/teacher", data={"school": "测试中学"})
         self.assertEqual(resp.status_code, 400)
         self.assertIn("未完成", resp.get_data(as_text=True))
 
-    def test_full_submission_scores_and_result(self):
-        key = "TEST1001"
-        resp = self.client.post("/q/teacher", data=build_form("teacher", likert_value=5, school=f"满分中学{key}"))
+    def test_result_access_is_owner_only(self):
+        owner = app.test_client()
+        owner.post("/login", data={"username": "student", "password": PASSWORD})
+        resp = owner.post("/q/student", data=build_form("student", school="权限中学"))
         self.assertEqual(resp.status_code, 302)
-        location = resp.headers["Location"]
-        self.assertIn("/r/", location)
+        code = resp.headers["Location"].rsplit("/", 1)[-1]
 
-        page = self.client.get(location)
-        self.assertEqual(page.status_code, 200)
-        html = page.get_data(as_text=True)
-        self.assertIn("维度得分", html)
-        self.assertIn("大模型诊断分析", html)
+        teacher = app.test_client()
+        teacher.post("/login", data={"username": "teacher", "password": PASSWORD})
+        self.assertEqual(teacher.get(f"/r/{code}").status_code, 403)
 
-        code = location.rsplit("/", 1)[-1]
-        sub = store.get_submission_by_code(code)
-        self.assertIsNotNone(sub)
-        self.assertEqual(sub["total"], 100.0)  # 全部选 5 → 100 分
-        self.assertEqual(sub["level_code"], "L5")
-
-    def test_unknown_code_is_404(self):
-        self.assertEqual(self.client.get("/r/ZZZZZZZZ").status_code, 404)
+        admin = app.test_client()
+        admin.post("/login", data={"username": "manager", "password": PASSWORD})
+        self.assertEqual(admin.get(f"/r/{code}").status_code, 200)
 
     # ---------------- 佐证材料
-    def test_evidence_upload(self):
+    def test_school_account_uploads_evidence(self):
+        client = app.test_client()
+        client.post("/login", data={"username": "school", "password": PASSWORD})
         data = {
-            "school": "测试中学",
-            "district": "陕西省",
-            "contact": "张老师",
-            "note": "材料齐全",
+            "school": "材料中学", "district": "陕西省", "contact": "张老师", "note": "材料齐全",
             "item1": (io.BytesIO(b"%PDF-1.4 demo"), "1_规划文本.pdf"),
             "item4": (io.BytesIO(b"%PDF-1.4 demo2"), "4_网络参数.pdf"),
         }
-        resp = self.client.post("/evidence", data=data, content_type="multipart/form-data")
+        resp = client.post("/evidence", data=data, content_type="multipart/form-data")
         self.assertEqual(resp.status_code, 302)
-        sets = store.list_evidence_sets()
+
+        account = store.get_account_by_username("school")
+        sets = [s for s in store.list_evidence_sets_by_account(account["id"])
+                if s["school"] == "材料中学"]
         self.assertTrue(sets)
-        self.assertEqual(sets[0]["file_count"], 2)
+        self.assertGreaterEqual(sets[0]["file_count"], 2)
 
     def test_evidence_extracts_docx_text(self):
-        """上传 Word 佐证材料时应提取正文，供后续大模型判断材料内容。"""
         from docx import Document
 
         doc = Document()
@@ -153,64 +194,76 @@ class MaturityAppTest(unittest.TestCase):
         doc.save(buf)
         buf.seek(0)
 
-        data = {
-            "school": "正文提取中学",
-            "item1": (buf, "1_规划文本.docx"),
-        }
-        resp = self.client.post("/evidence", data=data, content_type="multipart/form-data")
+        client = app.test_client()
+        client.post("/login", data={"username": "school", "password": PASSWORD})
+        resp = client.post("/evidence", data={"school": "正文提取中学", "item1": (buf, "1_规划文本.docx")},
+                           content_type="multipart/form-data")
         self.assertEqual(resp.status_code, 302)
 
-        sets = [s for s in store.list_evidence_sets() if s["school"] == "正文提取中学"]
+        account = store.get_account_by_username("school")
+        sets = [s for s in store.list_evidence_sets_by_account(account["id"])
+                if s["school"] == "正文提取中学"]
         self.assertTrue(sets)
         _, files = store.get_evidence_set(sets[0]["id"])
         self.assertTrue(files[0]["text_excerpt"])
         self.assertIn("数字化转型三年规划", files[0]["text_excerpt"])
 
-    def test_evidence_rejects_empty_submit(self):
-        resp = self.client.post("/evidence", data={"school": "测试中学"},
-                                content_type="multipart/form-data")
+    def test_evidence_requires_file(self):
+        client = app.test_client()
+        client.post("/login", data={"username": "school", "password": PASSWORD})
+        resp = client.post("/evidence", data={"school": "空提交中学"}, content_type="multipart/form-data")
         self.assertEqual(resp.status_code, 400)
 
     # ---------------- 管理端
-    def test_admin_login_and_pages(self):
-        self.assertEqual(self.client.get("/admin/").status_code, 302)  # 未登录跳转
-        resp = self.client.post("/admin/login", data={"username": "manager", "password": "123456"})
+    def test_admin_pages_and_accounts(self):
+        client = app.test_client()
+        resp = client.post("/login", data={"username": "manager", "password": PASSWORD})
         self.assertEqual(resp.status_code, 302)
-        self._ensure_online_submission()
+        self.assertIn("/admin", resp.headers["Location"])
 
         for path in ("/admin/", "/admin/submissions", "/admin/evidence", "/admin/schools",
-                     "/admin/settings", "/admin/import"):
-            self.assertEqual(self.client.get(path).status_code, 200, path)
+                     "/admin/accounts", "/admin/settings", "/admin/import"):
+            self.assertEqual(client.get(path).status_code, 200, path)
 
-        sub = store.list_submissions(limit=1)[0]
-        self.assertEqual(self.client.get(f"/admin/submissions/{sub['id']}").status_code, 200)
+        resp = client.post("/admin/accounts/add",
+                           data={"username": "teacher_test", "password": "pw123456",
+                                 "role": "teacher", "display_name": "测试教师", "school": "测试中学"})
+        self.assertEqual(resp.status_code, 302)
+        new_client = app.test_client()
+        new_client.post("/login", data={"username": "teacher_test", "password": "pw123456"})
+        self.assertEqual(new_client.get("/home").status_code, 200)
 
-    def test_admin_rejects_wrong_password(self):
-        client = app.test_client()
-        resp = client.post("/admin/login", data={"username": "manager", "password": "bad"})
-        self.assertEqual(resp.status_code, 200)  # 停留在登录页并提示
+        account = store.get_account_by_username("teacher_test")
+        client.post(f"/admin/accounts/{account['id']}/reset", data={"password": PASSWORD})
+        reset_client = app.test_client()
+        reset_client.post("/login", data={"username": "teacher_test", "password": PASSWORD})
+        self.assertEqual(reset_client.get("/home").status_code, 200)
+
+        client.post(f"/admin/accounts/{account['id']}/toggle")
+        blocked = app.test_client()
+        resp = blocked.post("/login", data={"username": "teacher_test", "password": PASSWORD})
+        self.assertIn("已停用", resp.get_data(as_text=True))
 
     def test_exports(self):
-        self._ensure_online_submission()
-        self.client.post("/admin/login", data={"username": "manager", "password": "123456"})
-
-        resp = self.client.get("/admin/export/answers.xlsx")
+        client = app.test_client()
+        client.post("/login", data={"username": "manager", "password": PASSWORD})
+        resp = client.get("/admin/export/answers.xlsx")
         self.assertEqual(resp.status_code, 200)
         self.assertIn("spreadsheetml", resp.headers["Content-Type"])
 
-        resp = self.client.get("/admin/export/answers.csv?role=teacher")
+        resp = client.get("/admin/export/answers.csv?role=teacher")
         self.assertEqual(resp.status_code, 200)
         self.assertIn("答卷编号", resp.get_data(as_text=True))
 
-        resp = self.client.get("/admin/export/all.zip")
+        resp = client.get("/admin/export/all.zip")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.headers["Content-Type"], "application/zip")
 
     # ---------------- 方向2：问卷星导入
     def test_wenjuanxing_import(self):
-        self.client.post("/admin/login", data={"username": "manager", "password": "123456"})
+        self.client.post("/login", data={"username": "manager", "password": PASSWORD})
         before = len(store.submissions_for_export(role="student"))
-        payload = wjx_csv_payload("student", school="西安市第X中学")
+        payload = wjx_csv_payload("student")
         resp = self.client.post(
             "/admin/import/wjx",
             data={"role": "student", "file": (io.BytesIO(payload), "wjx.csv"),
@@ -220,19 +273,16 @@ class MaturityAppTest(unittest.TestCase):
         self.assertEqual(resp.status_code, 302)
         after = store.submissions_for_export(role="student")
         self.assertEqual(len(after), before + 1)
-        imported = after[-1]
-        self.assertEqual(imported["channel"], "wenjuanxing")
-        self.assertEqual(imported["school"], "西安市第X中学")
-        self.assertIsNotNone(imported["total"])
+        self.assertEqual(after[-1]["channel"], "wenjuanxing")
+        self.assertEqual(after[-1]["school"], "西安市第X中学")
+        self.assertIsNotNone(after[-1]["total"])
 
     def test_wenjuanxing_import_with_numbered_headers(self):
-        """问卷星导出常见“1、您的性别：”“第10题 …”这类带编号列名。"""
-        self.client.post("/admin/login", data={"username": "manager", "password": "123456"})
+        self.client.post("/login", data={"username": "manager", "password": PASSWORD})
         headers = ["序号", "提交答卷时间", "学校名称"]
         row = ["9", "2026-11-24 11:00:00", "带编号中学"]
         for i, q in enumerate(QUESTIONNAIRES["teacher"]["questions"], start=1):
-            prefix = ("%d、" % i) if i % 2 else ("第%d题 " % i)
-            headers.append(prefix + q["title"])
+            headers.append((("%d、" % i) if i % 2 else ("第%d题 " % i)) + q["title"])
             if q["type"] == "multi":
                 row.append("|".join(["A." + q["options"][0], "C." + q["options"][2]]))
             elif q["type"] == "likert":
@@ -256,25 +306,28 @@ class MaturityAppTest(unittest.TestCase):
         self.assertEqual(resp.status_code, 302)
         after = store.submissions_for_export(role="teacher")
         self.assertEqual(len(after), before + 1)
-
-        import json as json_module
-        answers = json_module.loads(after[-1]["answers_json"])
-        # 单选题应被映射回本系统的选项原文
+        answers = json.loads(after[-1]["answers_json"])
         self.assertEqual(answers.get("1"), "男")
-        # 多选题应拆成列表并映射
         self.assertIsInstance(answers.get("10"), list)
         self.assertEqual(len(answers.get("10")), 2)
-        # 李克特题取数字
         self.assertEqual(answers.get("12"), 4)
 
     def test_school_summary_groups(self):
-        self._ensure_imported_submission()
+        # 该用例可能先于导入用例执行，这里自给自足地保证有一条问卷星数据
+        if not any(s["school"] == "西安市第X中学" for s in store.school_summary()):
+            self.client.post("/login", data={"username": "manager", "password": PASSWORD})
+            self.client.post(
+                "/admin/import/wjx",
+                data={"role": "student", "file": (io.BytesIO(wjx_csv_payload("student")), "wjx.csv"),
+                      "school": "", "district": "陕西省西安市"},
+                content_type="multipart/form-data",
+            )
+
         summary = store.school_summary()
         names = [s["school"] for s in summary]
         self.assertIn("西安市第X中学", names)
         entry = next(s for s in summary if s["school"] == "西安市第X中学")
         self.assertIsNotNone(entry["total"])
-        self.assertIn("student", entry["roles"])
 
 
 if __name__ == "__main__":

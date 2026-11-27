@@ -4,7 +4,11 @@
 <h1 class="page-title">门户与链接配置</h1>
 
 <section class="panel">
-  <h2 class="panel-title">本系统在线入口（可直接复制或生成二维码分发）</h2>
+  <h2 class="panel-title">本系统在线入口（分发账号，登录后按身份进入）</h2>
+  <p class="muted small">
+    新流程是「先登录、再按账号身份进入」：把账号和密码发给填答者，登录后系统只展示其身份对应的问卷或材料页。
+    默认账号见 <a href="{{ url_for('admin.accounts') }}">账号管理</a>；下面链接可直接复制发给已登录用户。
+  </p>
   <table class="table">
     <thead><tr><th>身份</th><th>在线链接</th><th></th></tr></thead>
     <tbody>

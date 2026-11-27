@@ -6,15 +6,13 @@ import json
 import os
 import re
 import zipfile
-from functools import wraps
-
 from flask import (
-    Blueprint, abort, current_app, flash, jsonify, redirect, render_template, render_template_string,
-    request, send_file, send_from_directory, session, url_for,
+    Blueprint, abort, current_app, flash, jsonify, redirect, render_template,
+    request, send_file, send_from_directory, url_for,
 )
-from werkzeug.security import check_password_hash
 
 import analysis
+import auth
 import exports
 import store
 from content import EVIDENCE_ACCEPT, EVIDENCE_ITEMS, QUESTIONNAIRES, ROLES, SCHOOL_WEIGHTS, level_of, normalize_text
@@ -23,33 +21,20 @@ from exports import NoExcelError, answer_rows, build_all_zip, build_csv, build_x
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
 
-def login_required(view):
-    @wraps(view)
-    def wrapper(*args, **kwargs):
-        if not session.get("admin"):
-            return redirect(url_for("admin.login", next=request.path))
-        return view(*args, **kwargs)
-    return wrapper
+# 管理端一律要求 admin 身份；登录动作统一走 /login
+login_required = auth.admin_required
 
 
-@bp.route("/login", methods=["GET", "POST"])
+@bp.route("/login")
 def login():
-    if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
-        password = request.form.get("password") or ""
-        user = store.get_user(username)
-        if user and check_password_hash(user["password"], password) and user["role"] in ("admin", "manager"):
-            session["admin"] = {"id": user["id"], "username": user["username"]}
-            nxt = request.args.get("next") or url_for("admin.dashboard")
-            return redirect(nxt if nxt.startswith("/admin") else url_for("admin.dashboard"))
-        flash("账号或密码错误，或该账号不是管理员", "error")
-    return render_template("admin_login.html")
+    return redirect(url_for("public.login", next=url_for("admin.dashboard")))
 
 
 @bp.route("/logout")
 def logout():
-    session.pop("admin", None)
-    return redirect(url_for("public.index"))
+    auth.logout_account()
+    flash("已退出登录", "success")
+    return redirect(url_for("public.login"))
 
 
 # ------------------------------------------------------------------ 看板
@@ -250,6 +235,107 @@ def export_evidence_zip(set_id):
     buf.seek(0)
     return send_file(buf, as_attachment=True,
                      download_name=f"佐证材料_{ev['school']}_{ev['code']}.zip", mimetype="application/zip")
+
+
+# ------------------------------------------------------------------ 账号管理
+@bp.route("/accounts")
+@login_required
+def accounts():
+    return render_template("admin_accounts.html", accounts=store.list_accounts(), roles=ROLES,
+                           default_password=store.DEFAULT_PASSWORD)
+
+
+@bp.route("/accounts/add", methods=["POST"])
+@login_required
+def account_add():
+    username = (request.form.get("username") or "").strip()
+    password = (request.form.get("password") or "").strip() or store.DEFAULT_PASSWORD
+    role = request.form.get("role") or "teacher"
+    if not username:
+        flash("请填写账号", "error")
+        return redirect(url_for("admin.accounts"))
+    if store.get_account_by_username(username):
+        flash(f"账号 {username} 已存在", "error")
+        return redirect(url_for("admin.accounts"))
+    if role not in ROLES:
+        flash("身份不合法", "error")
+        return redirect(url_for("admin.accounts"))
+    store.create_account(username, password, role,
+                         (request.form.get("display_name") or "").strip() or username,
+                         (request.form.get("school") or "").strip(),
+                         (request.form.get("district") or "").strip())
+    flash(f"已创建账号 {username}（密码 {password}）", "success")
+    return redirect(url_for("admin.accounts"))
+
+
+@bp.route("/accounts/<int:account_id>/reset", methods=["POST"])
+@login_required
+def account_reset(account_id):
+    password = (request.form.get("password") or "").strip() or store.DEFAULT_PASSWORD
+    account = store.get_account(account_id)
+    if not account:
+        abort(404)
+    store.set_account_password(account_id, password)
+    flash(f"账号 {account['username']} 的密码已重置为 {password}", "success")
+    return redirect(url_for("admin.accounts"))
+
+
+@bp.route("/accounts/<int:account_id>/toggle", methods=["POST"])
+@login_required
+def account_toggle(account_id):
+    account = store.get_account(account_id)
+    if not account:
+        abort(404)
+    if account["username"] == "manager":
+        flash("默认管理员账号不允许停用", "error")
+        return redirect(url_for("admin.accounts"))
+    status = store.toggle_account(account_id)
+    flash(f"账号 {account['username']} 已{'停用' if status == 'disabled' else '启用'}", "success")
+    return redirect(url_for("admin.accounts"))
+
+
+@bp.route("/accounts/import", methods=["POST"])
+@login_required
+def account_import():
+    """批量建账号：CSV 列顺序为 账号,密码,身份,姓名,学校,地区（后三列可空）。"""
+    file = request.files.get("file")
+    if not file or not file.filename:
+        flash("请选择 CSV 文件", "error")
+        return redirect(url_for("admin.accounts"))
+    try:
+        headers, rows = _read_table(file.stream, file.filename)
+    except Exception as exc:
+        flash(f"读取失败：{exc}", "error")
+        return redirect(url_for("admin.accounts"))
+
+    created, skipped = 0, []
+    for row in rows:
+        if not row or not (row[0] or "").strip():
+            continue
+        username = row[0].strip()
+        password = (row[1] if len(row) > 1 and row[1] else store.DEFAULT_PASSWORD).strip()
+        role = (row[2] if len(row) > 2 else "teacher").strip() or "teacher"
+        role = {"admin": "admin", "manager": "admin", "教师": "teacher",
+                "教学管理者": "education_manager", "管理者": "education_manager",
+                "学生": "student", "学校": "school_admin"}.get(role, role)
+        if role not in ROLES:
+            skipped.append(f"{username}（身份 {role} 不合法）")
+            continue
+        if store.get_account_by_username(username):
+            skipped.append(f"{username}（已存在）")
+            continue
+        store.create_account(username, password, role,
+                             (row[3].strip() if len(row) > 3 and row[3] else username),
+                             (row[4].strip() if len(row) > 4 and row[4] else ""),
+                             (row[5].strip() if len(row) > 5 and row[5] else ""))
+        created += 1
+
+    note = f"创建 {created} 个账号"
+    if skipped:
+        note += "；跳过：" + "、".join(skipped[:5]) + ("…" if len(skipped) > 5 else "")
+    store.add_import("accounts", file.filename, created, note)
+    flash(note, "success" if created else "error")
+    return redirect(url_for("admin.accounts"))
 
 
 # ------------------------------------------------------------------ 设置

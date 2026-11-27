@@ -37,8 +37,22 @@ def new_code(prefix="", length=8):
 
 # ------------------------------------------------------------------ 建表
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL,
+    display_name TEXT,
+    school TEXT,
+    district TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    last_login_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS respondents(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER,
     code TEXT UNIQUE NOT NULL,
     role TEXT NOT NULL,
     school TEXT,
@@ -66,6 +80,7 @@ CREATE TABLE IF NOT EXISTS submissions(
 
 CREATE TABLE IF NOT EXISTS evidence_sets(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER,
     code TEXT UNIQUE NOT NULL,
     school TEXT NOT NULL,
     district TEXT,
@@ -111,9 +126,22 @@ CREATE INDEX IF NOT EXISTS idx_evidence_files_set ON evidence_files(set_id);
 """
 
 
+def _ensure_column(conn, table, column, ddl):
+    cols = [row[1] for row in conn.execute("PRAGMA table_info(%s)" % table)]
+    if column not in cols:
+        conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, ddl))
+
+
 def init_db(portal_defaults=None):
     conn = connect()
     conn.executescript(SCHEMA)
+    # 旧库升级：早期版本没有账号关联字段
+    _ensure_column(conn, "respondents", "account_id", "INTEGER")
+    _ensure_column(conn, "evidence_sets", "account_id", "INTEGER")
+    _ensure_column(conn, "evidence_files", "text_excerpt", "TEXT")
+    conn.executescript(
+        "CREATE INDEX IF NOT EXISTS idx_respondents_account ON respondents(account_id);"
+        "CREATE INDEX IF NOT EXISTS idx_evidence_account ON evidence_sets(account_id);")
     if portal_defaults:
         for item in portal_defaults:
             conn.execute(
@@ -125,16 +153,16 @@ def init_db(portal_defaults=None):
 
 
 # ------------------------------------------------------------------ 答卷主体
-def create_respondent(role, school="", district="", contact="", extra=None):
+def create_respondent(role, school="", district="", contact="", extra=None, account_id=None):
     conn = connect()
     try:
         for _ in range(6):
             code = new_code()
             try:
                 cur = conn.execute(
-                    "INSERT INTO respondents(code,role,school,district,contact,extra_json,created_at)"
-                    " VALUES(?,?,?,?,?,?,?)",
-                    (code, role, school, district, contact,
+                    "INSERT INTO respondents(account_id,code,role,school,district,contact,extra_json,created_at)"
+                    " VALUES(?,?,?,?,?,?,?,?)",
+                    (account_id, code, role, school, district, contact,
                      json.dumps(extra or {}, ensure_ascii=False), now_str()),
                 )
                 conn.commit()
@@ -187,7 +215,8 @@ def get_submission(submission_id):
     try:
         row = conn.execute(
             "SELECT s.*, r.code AS code, r.school AS school, r.district AS district,"
-            " r.contact AS contact FROM submissions s JOIN respondents r ON r.id=s.respondent_id"
+            " r.contact AS contact, r.account_id AS account_id"
+            " FROM submissions s JOIN respondents r ON r.id=s.respondent_id"
             " WHERE s.id=?", (submission_id,)).fetchone()
         return row
     finally:
@@ -199,7 +228,8 @@ def get_submission_by_code(code):
     try:
         return conn.execute(
             "SELECT s.*, r.code AS code, r.school AS school, r.district AS district,"
-            " r.contact AS contact FROM submissions s JOIN respondents r ON r.id=s.respondent_id"
+            " r.contact AS contact, r.account_id AS account_id"
+            " FROM submissions s JOIN respondents r ON r.id=s.respondent_id"
             " WHERE r.code=?", (code.upper(),)).fetchone()
     finally:
         conn.close()
@@ -232,7 +262,8 @@ def list_submissions(role=None, channel=None, school=None, level_code=None, limi
     conn = connect()
     try:
         rows = conn.execute(
-            "SELECT s.*, r.code AS code, r.school AS school, r.district AS district, r.contact AS contact"
+            "SELECT s.*, r.code AS code, r.school AS school, r.district AS district,"
+            " r.contact AS contact, r.account_id AS account_id"
             " FROM submissions s JOIN respondents r ON r.id=s.respondent_id"
             + where + " ORDER BY s.id DESC LIMIT ? OFFSET ?",
             (*params, limit, offset)).fetchall()
@@ -249,6 +280,33 @@ def submissions_for_export(role=None, channel=None):
             "SELECT s.*, r.code AS code, r.school AS school, r.district AS district, r.contact AS contact"
             " FROM submissions s JOIN respondents r ON r.id=s.respondent_id"
             + where + " ORDER BY s.id ASC", params).fetchall()
+    finally:
+        conn.close()
+
+
+
+def list_submissions_by_account(account_id, limit=100):
+    """某个账号提交过的全部答卷（由新到旧）。"""
+    conn = connect()
+    try:
+        return conn.execute(
+            "SELECT s.*, r.code AS code, r.school AS school, r.district AS district,"
+            " r.contact AS contact, r.account_id AS account_id"
+            " FROM submissions s JOIN respondents r ON r.id=s.respondent_id"
+            " WHERE r.account_id=? ORDER BY s.id DESC LIMIT ?",
+            (account_id, limit)).fetchall()
+    finally:
+        conn.close()
+
+
+def list_evidence_sets_by_account(account_id, limit=50):
+    conn = connect()
+    try:
+        return conn.execute(
+            "SELECT e.*, COUNT(f.id) AS file_count FROM evidence_sets e"
+            " LEFT JOIN evidence_files f ON f.set_id=e.id"
+            " WHERE e.account_id=? GROUP BY e.id ORDER BY e.id DESC LIMIT ?",
+            (account_id, limit)).fetchall()
     finally:
         conn.close()
 
@@ -330,16 +388,16 @@ def school_summary(limit=200):
 
 
 # ------------------------------------------------------------------ 佐证材料
-def create_evidence_set(school, district="", contact="", note="", item_status=None):
+def create_evidence_set(school, district="", contact="", note="", item_status=None, account_id=None):
     conn = connect()
     try:
         for _ in range(6):
             code = new_code("S")
             try:
                 cur = conn.execute(
-                    "INSERT INTO evidence_sets(code,school,district,contact,note,item_status_json,created_at)"
-                    " VALUES(?,?,?,?,?,?,?)",
-                    (code, school, district, contact, note,
+                    "INSERT INTO evidence_sets(account_id,code,school,district,contact,note,"
+                    "item_status_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                    (account_id, code, school, district, contact, note,
                      json.dumps(item_status or {}, ensure_ascii=False), now_str()),
                 )
                 conn.commit()
@@ -454,6 +512,132 @@ def list_imports(limit=20):
         return conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     finally:
         conn.close()
+
+
+# ------------------------------------------------------------------ 账号（data.db）
+DEFAULT_ACCOUNTS = (
+    ("manager", "admin", "系统管理员"),
+    ("teacher", "teacher", "中小学教师"),
+    ("education_manager", "education_manager", "教学管理者"),
+    ("student", "student", "中小学学生"),
+    ("school", "school_admin", "学校教务处／数字化负责人"),
+)
+DEFAULT_PASSWORD = "123456"
+
+
+def _account_row(row):
+    return dict(row) if row is not None else None
+
+
+def create_account(username, password, role, display_name="", school="", district=""):
+    from werkzeug.security import generate_password_hash
+
+    username = (username or "").strip()
+    if not username:
+        raise ValueError("账号不能为空")
+    conn = connect()
+    try:
+        cur = conn.execute(
+            "INSERT INTO accounts(username,password_hash,role,display_name,school,district,status,created_at)"
+            " VALUES(?,?,?,?,?,?,?,?)",
+            (username, generate_password_hash(password or DEFAULT_PASSWORD), role,
+             display_name or username, school, district, "active", now_str()))
+        conn.commit()
+        return conn.execute("SELECT * FROM accounts WHERE id=?", (cur.lastrowid,)).fetchone()
+    finally:
+        conn.close()
+
+
+def get_account(account_id):
+    conn = connect()
+    try:
+        return _account_row(conn.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone())
+    finally:
+        conn.close()
+
+
+def get_account_by_username(username):
+    conn = connect()
+    try:
+        return _account_row(
+            conn.execute("SELECT * FROM accounts WHERE username=?", ((username or "").strip(),)).fetchone())
+    finally:
+        conn.close()
+
+
+def list_accounts(role=None):
+    conn = connect()
+    try:
+        if role:
+            rows = conn.execute("SELECT * FROM accounts WHERE role=? ORDER BY id", (role,)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM accounts ORDER BY id").fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def set_account_password(account_id, password):
+    from werkzeug.security import generate_password_hash
+
+    conn = connect()
+    try:
+        conn.execute("UPDATE accounts SET password_hash=? WHERE id=?",
+                     (generate_password_hash(password or DEFAULT_PASSWORD), account_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def update_account(account_id, display_name=None, school=None, district=None, role=None):
+    fields, params = [], []
+    for name, value in (("display_name", display_name), ("school", school),
+                        ("district", district), ("role", role)):
+        if value is not None:
+            fields.append(name + "=?")
+            params.append(value)
+    if not fields:
+        return
+    params.append(account_id)
+    conn = connect()
+    try:
+        conn.execute("UPDATE accounts SET " + ", ".join(fields) + " WHERE id=?", params)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def toggle_account(account_id):
+    conn = connect()
+    try:
+        row = conn.execute("SELECT status FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if not row:
+            return None
+        new_status = "disabled" if row["status"] == "active" else "active"
+        conn.execute("UPDATE accounts SET status=? WHERE id=?", (new_status, account_id))
+        conn.commit()
+        return new_status
+    finally:
+        conn.close()
+
+
+def touch_login(account_id):
+    conn = connect()
+    try:
+        conn.execute("UPDATE accounts SET last_login_at=? WHERE id=?", (now_str(), account_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def ensure_default_accounts():
+    """建好固定账号（密码 123456），已存在则不改密码。"""
+    created = []
+    for username, role, display in DEFAULT_ACCOUNTS:
+        if not get_account_by_username(username):
+            create_account(username, DEFAULT_PASSWORD, role, display)
+            created.append(username)
+    return created
 
 
 # ------------------------------------------------------------------ 账号（沿用 user.db）

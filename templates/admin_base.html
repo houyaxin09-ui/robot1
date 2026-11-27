@@ -12,6 +12,7 @@
     <a class="{% if ep in ('admin.evidence_list', 'admin.evidence_detail') %}active{% endif %}" href="{{ url_for('admin.evidence_list') }}">佐证材料</a>
     <a class="{% if ep == 'admin.schools' %}active{% endif %}" href="{{ url_for('admin.schools') }}">校级汇总</a>
     <a class="{% if ep == 'admin.import_page' %}active{% endif %}" href="{{ url_for('admin.import_page') }}">导入答卷/材料</a>
+    <a class="{% if ep in ('admin.accounts',) %}active{% endif %}" href="{{ url_for('admin.accounts') }}">账号管理</a>
     <a class="{% if ep == 'admin.settings' %}active{% endif %}" href="{{ url_for('admin.settings') }}">门户与链接配置</a>
   </aside>
   <section class="admin-main">

@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
 
 import analysis
+import auth
 import store
 from content import EVIDENCE_ACCEPT, LEVELS, PORTAL_DEFAULT_LINKS, ROLES, level_of
 
@@ -44,13 +45,19 @@ def create_app():
     )
 
     store.init_db(PORTAL_DEFAULT_LINKS)
-    store.ensure_admin_account()
+    created = store.ensure_default_accounts()  # 固定账号，密码 123456
+    if created:
+        print("已创建默认账号：" + "、".join(created) + f"（密码 {store.DEFAULT_PASSWORD}）")
 
     from views_admin import bp as admin_bp
     from views_public import bp as public_bp
 
     app.register_blueprint(public_bp)
     app.register_blueprint(admin_bp)
+
+    @app.context_processor
+    def inject_account():
+        return {"current_user": auth.current_account(), "is_admin_user": auth.is_admin}
 
     app.jinja_env.globals.update(
         ROLES=ROLES,
@@ -64,6 +71,11 @@ def create_app():
     @app.route("/healthz")
     def healthz():
         return jsonify({"ok": True, "service": "maturity-assessment", "ai": analysis.AI_ENABLED})
+
+    @app.errorhandler(403)
+    def forbidden(err):
+        return render_template("error.html", code=403,
+                               message="当前身份无权访问该页面，请用对应身份的账号登录。"), 403
 
     @app.errorhandler(404)
     def not_found(err):

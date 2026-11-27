@@ -14,7 +14,20 @@
     <span class="brand-mark">数</span>
     <span class="brand-text">中小学教学数字化转型成熟度评估系统</span>
   </a>
-  <nav class="head-nav">{% block headnav %}{% endblock %}</nav>
+  <nav class="head-nav">
+    {% if current_user %}
+      <span class="nav-user">{{ current_user.display_name }}
+        <span class="muted small">（{{ ROLES.get(current_user.role, {}).get('short', current_user.role) }}）</span>
+      </span>
+      {% if is_admin_user(current_user) %}
+        <a class="nav-link" href="{{ url_for('admin.dashboard') }}">管理端</a>
+      {% else %}
+        <a class="nav-link" href="{{ url_for('public.home') }}">我的首页</a>
+      {% endif %}
+      <a class="nav-link" href="{{ url_for('public.logout') }}">退出</a>
+    {% endif %}
+    {% block headnav %}{% endblock %}
+  </nav>
 </header>
 
 <main class="wrap">
