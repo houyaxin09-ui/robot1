@@ -32,6 +32,8 @@ def _upload_dir():
 def index():
     stats = store.dashboard_stats()
     role_counts = {role: stats["by_role"].get(role, {}).get("count", 0) for role in ROLES}
+    # 学校身份的计数用“材料批次”而不是答卷数
+    role_counts["school_admin"] = stats["total_evidence"]
     return render_template(
         "landing.html",
         roles=public_roles(),
