@@ -50,6 +50,24 @@ CREATE TABLE IF NOT EXISTS accounts(
     last_login_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS bank_questions(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL DEFAULT 'global',      -- global=公用题库 / school=本校附加题
+    school TEXT,
+    role TEXT NOT NULL,
+    section TEXT NOT NULL,                     -- basic / maturity
+    no INTEGER NOT NULL,                       -- 题号（同一身份同一范围内递增）
+    type TEXT NOT NULL,                        -- single / multi / likert
+    title TEXT NOT NULL,
+    options_json TEXT,
+    required INTEGER DEFAULT 1,
+    scored INTEGER DEFAULT 0,                  -- 是否计入成熟度得分
+    dimension TEXT,                            -- 计分题所属维度（须在 content.DIMENSIONS 中）
+    active INTEGER DEFAULT 1,
+    builtin INTEGER DEFAULT 0,                 -- 是否为系统内置题（恢复默认时用）
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS respondents(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id INTEGER,
@@ -123,6 +141,7 @@ CREATE TABLE IF NOT EXISTS imports(
 CREATE INDEX IF NOT EXISTS idx_submissions_role ON submissions(role);
 CREATE INDEX IF NOT EXISTS idx_submissions_created ON submissions(created_at);
 CREATE INDEX IF NOT EXISTS idx_evidence_files_set ON evidence_files(set_id);
+CREATE INDEX IF NOT EXISTS idx_bank_scope ON bank_questions(scope, school, role);
 """
 
 
@@ -307,6 +326,135 @@ def list_evidence_sets_by_account(account_id, limit=50):
             " LEFT JOIN evidence_files f ON f.set_id=e.id"
             " WHERE e.account_id=? GROUP BY e.id ORDER BY e.id DESC LIMIT ?",
             (account_id, limit)).fetchall()
+    finally:
+        conn.close()
+
+
+
+# ------------------------------------------------------------------ 题库
+QUESTION_FIELDS = ("scope", "school", "role", "section", "no", "type", "title",
+                   "options_json", "required", "scored", "dimension", "active", "builtin")
+
+
+def _question_dict(row):
+    return dict(row) if row is not None else None
+
+
+def count_questions():
+    conn = connect()
+    try:
+        return conn.execute("SELECT COUNT(*) FROM bank_questions").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def list_questions(role=None, scope=None, school=None, include_inactive=False,
+                   only_school_scope=False):
+    clauses, params = [], []
+    if role:
+        clauses.append("role=?")
+        params.append(role)
+    if scope:
+        clauses.append("scope=?")
+        params.append(scope)
+    if school is not None:
+        clauses.append("(school IS NULL OR school=?)")
+        params.append(school)
+    if only_school_scope:
+        clauses.append("scope='school'")
+    if not include_inactive:
+        clauses.append("active=1")
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    conn = connect()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM bank_questions" + where + " ORDER BY section='maturity', no, id",
+            params).fetchall()
+        return [_question_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_question(question_id):
+    conn = connect()
+    try:
+        return _question_dict(
+            conn.execute("SELECT * FROM bank_questions WHERE id=?", (question_id,)).fetchone())
+    finally:
+        conn.close()
+
+
+def next_question_no(role, scope="global", school=None, section=None):
+    conn = connect()
+    try:
+        sql = "SELECT MAX(no) FROM bank_questions WHERE role=? AND scope=?"
+        params = [role, scope]
+        if scope == "school":
+            sql += " AND school=?"
+            params.append(school)
+        if section:
+            sql += " AND section=?"
+            params.append(section)
+        row = conn.execute(sql, params).fetchone()
+        return (row[0] or 0) + 1
+    finally:
+        conn.close()
+
+
+def add_question(role, section, qtype, title, options_json=None, required=1,
+                 scored=0, dimension=None, scope="global", school=None,
+                 no=None, builtin=0, active=1):
+    if no is None:
+        no = next_question_no(role, scope, school)
+    conn = connect()
+    try:
+        cur = conn.execute(
+            "INSERT INTO bank_questions(scope,school,role,section,no,type,title,options_json,"
+            "required,scored,dimension,active,builtin,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (scope, school, role, section, no, qtype, title, options_json,
+             int(required), int(scored), dimension, int(active), int(builtin), now_str()))
+        conn.commit()
+        return conn.execute("SELECT * FROM bank_questions WHERE id=?", (cur.lastrowid,)).fetchone()
+    finally:
+        conn.close()
+
+
+def update_question(question_id, **fields):
+    allowed = {"role", "section", "no", "type", "title", "options_json", "required",
+               "scored", "dimension", "active", "school", "scope"}
+    sets, params = [], []
+    for key, value in fields.items():
+        if key in allowed:
+            sets.append(key + "=?")
+            params.append(value)
+    if not sets:
+        return
+    params.append(question_id)
+    conn = connect()
+    try:
+        conn.execute("UPDATE bank_questions SET " + ", ".join(sets) + " WHERE id=?", params)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_question(question_id):
+    conn = connect()
+    try:
+        conn.execute("DELETE FROM bank_questions WHERE id=?", (question_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+
+def count_answers_for_question(question_id):
+    """统计有多少份答卷引用过该题（答案以题目 id 为键）。"""
+    conn = connect()
+    try:
+        pattern = '%"' + str(question_id) + '":%'
+        return conn.execute(
+            "SELECT COUNT(*) FROM submissions WHERE answers_json LIKE ?", (pattern,)).fetchone()[0]
     finally:
         conn.close()
 

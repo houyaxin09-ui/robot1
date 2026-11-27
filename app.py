@@ -17,6 +17,7 @@ from flask import Flask, jsonify, render_template, request
 
 import analysis
 import auth
+import qbank
 import store
 from content import EVIDENCE_ACCEPT, LEVELS, PORTAL_DEFAULT_LINKS, ROLES, level_of
 
@@ -46,6 +47,9 @@ def create_app():
 
     store.init_db(PORTAL_DEFAULT_LINKS)
     created = store.ensure_default_accounts()  # 固定账号，密码 123456
+    seeded = qbank.ensure_seed()               # 首次启动把内置题目写入题库
+    if seeded:
+        print(f"已初始化题库：{seeded} 道题目（可在管理端「题库管理」增删改）")
     if created:
         print("已创建默认账号：" + "、".join(created) + f"（密码 {store.DEFAULT_PASSWORD}）")
 

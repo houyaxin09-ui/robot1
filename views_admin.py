@@ -14,6 +14,7 @@ from flask import (
 import analysis
 import auth
 import exports
+import qbank
 import store
 from content import EVIDENCE_ACCEPT, EVIDENCE_ITEMS, QUESTIONNAIRES, ROLES, SCHOOL_WEIGHTS, level_of, normalize_text
 from exports import NoExcelError, answer_rows, build_all_zip, build_csv, build_xlsx
@@ -338,6 +339,110 @@ def account_import():
     return redirect(url_for("admin.accounts"))
 
 
+# ------------------------------------------------------------------ 题库管理
+def _question_form_values(form):
+    return {
+        "role": form.get("role") or "teacher",
+        "section": form.get("section") or "basic",
+        "type": form.get("type") or "single",
+        "title": (form.get("title") or "").strip(),
+        "options_text": form.get("options_text") or "",
+        "required": bool(form.get("required")),
+        "scored": bool(form.get("scored")),
+        "dimension": (form.get("dimension") or "").strip() or None,
+    }
+
+
+@bp.route("/questions")
+@login_required
+def questions():
+    role = request.args.get("role") or "teacher"
+    if role not in ROLES:
+        role = "teacher"
+    rows = store.list_questions(role=role, include_inactive=True)
+    return render_template("admin_questions.html", role=role, roles=ROLES, rows=rows,
+                           dimensions=qbank.dimension_names(role),
+                           question_types=qbank.QUESTION_TYPES, sections=qbank.SECTIONS,
+                           scope="global", school=None, editing=None,
+                           action_url=url_for("admin.question_new"))
+
+
+@bp.route("/questions/new", methods=["POST"])
+@login_required
+def question_new():
+    values = _question_form_values(request.form)
+    qtype = values.pop("type")
+    try:
+        qbank.create_question(scope="global", school=None, qtype=qtype, **values)
+        flash("已新增题目", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.questions", role=values["role"]))
+
+
+@bp.route("/questions/<int:question_id>/edit", methods=["GET", "POST"])
+@login_required
+def question_edit(question_id):
+    row = store.get_question(question_id)
+    if not row:
+        abort(404)
+    if request.method == "POST":
+        values = _question_form_values(request.form)
+        try:
+            qbank.update_question(
+                question_id, section=values["section"], type=values["type"],
+                title=values["title"], required=1 if values["required"] else 0,
+                scored=values["scored"], dimension=values["dimension"],
+                options_json=qbank._options_payload(values["type"], values["options_text"]),
+            )
+            flash("已保存修改", "success")
+        except ValueError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("admin.questions", role=row["role"]))
+
+    return render_template("admin_questions.html", role=row["role"], roles=ROLES,
+                           rows=store.list_questions(role=row["role"], include_inactive=True),
+                           dimensions=qbank.dimension_names(row["role"]),
+                           question_types=qbank.QUESTION_TYPES, sections=qbank.SECTIONS,
+                           scope="global", school=None, editing=row,
+                           action_url=url_for("admin.question_edit", question_id=question_id))
+
+
+@bp.route("/questions/<int:question_id>/toggle", methods=["POST"])
+@login_required
+def question_toggle(question_id):
+    row = store.get_question(question_id)
+    if not row:
+        abort(404)
+    store.update_question(question_id, active=0 if row["active"] else 1)
+    flash("已" + ("停用" if row["active"] else "启用") + "该题", "success")
+    return redirect(url_for("admin.questions", role=row["role"]))
+
+
+@bp.route("/questions/<int:question_id>/delete", methods=["POST"])
+@login_required
+def question_delete(question_id):
+    row = store.get_question(question_id)
+    if not row:
+        abort(404)
+    answered = store.count_answers_for_question(question_id)
+    result = qbank.delete_question(question_id, answered)
+    if result == "disabled":
+        flash(f"该题已有 {answered} 份答卷引用，已改为停用（不再出现在问卷里，历史答卷仍可查看）", "success")
+    else:
+        flash("已删除该题", "success")
+    return redirect(url_for("admin.questions", role=row["role"]))
+
+
+@bp.route("/questions/restore", methods=["POST"])
+@login_required
+def question_restore():
+    role = request.form.get("role") or ""
+    added = qbank.restore_builtin()
+    flash(f"已恢复 {added} 道内置题目" if added else "内置题目都在，无需恢复", "success")
+    return redirect(url_for("admin.questions", role=role or "teacher"))
+
+
 # ------------------------------------------------------------------ 设置
 @bp.route("/settings", methods=["GET", "POST"])
 @login_required
@@ -438,7 +543,7 @@ def _split_multi(value, options):
 
 def _match_columns(role, headers):
     """把导入文件的列名匹配到本系统的题号。返回 {列索引: 题目} 与学校列索引。"""
-    quiz = QUESTIONNAIRES[role]["questions"]
+    quiz = qbank.all_questions_for_export(role)
     mapping, school_col = {}, None
     for idx, header in enumerate(headers):
         norm = _canon(header)
@@ -496,8 +601,7 @@ def import_wjx():
         flash("没有匹配到任何题目，请确认导入文件是该身份的问卷星导出结果", "error")
         return redirect(url_for("admin.import_page"))
 
-    quiz = QUESTIONNAIRES[role]["questions"]
-    by_no = {q["no"]: q for q in quiz}
+    quiz = qbank.all_questions_for_export(role)
     imported, skipped = 0, 0
     for row in rows:
         if not any((c or "").strip() for c in row):
@@ -513,13 +617,13 @@ def import_wjx():
                 digits = re.findall(r"[1-5]", value)
                 if not digits:
                     continue
-                answers[str(q["no"])] = int(digits[0])
+                answers[str(q["id"])] = int(digits[0])
             elif q["type"] == "multi":
                 selected = _split_multi(value, q.get("options"))
                 if selected:
-                    answers[str(q["no"])] = selected
+                    answers[str(q["id"])] = selected
             else:
-                answers[str(q["no"])] = _map_option(value, q.get("options"))
+                answers[str(q["id"])] = _map_option(value, q.get("options"))
         if not answers:
             skipped += 1
             continue

@@ -14,10 +14,11 @@ from flask import (
 
 import analysis
 import auth
+import qbank
 import store
 from content import (
     ALLOWED_EVIDENCE_EXT, EVIDENCE_ACCEPT, EVIDENCE_ITEMS, MAX_EVIDENCE_MB,
-    QUESTIONNAIRE_ROLES, QUESTIONNAIRES, ROLES, likert_questions,
+    QUESTIONNAIRE_ROLES, ROLES,
 )
 from exports import answer_rows
 
@@ -103,26 +104,26 @@ def home():
 
 
 # ------------------------------------------------------------------ 问卷
-def _collect_answers(role):
+def _collect_answers(questions):
     answers, missing = {}, []
-    for q in QUESTIONNAIRES[role]["questions"]:
-        name = f"q{q['no']}"
+    for q in questions:
+        name = f"q{q['id']}"
         if q["type"] == "multi":
             values = [v for v in request.form.getlist(name) if v]
             if values:
-                answers[str(q["no"])] = values
+                answers[str(q["id"])] = values
             elif q["required"]:
                 missing.append(q["no"])
         elif q["type"] == "likert":
             raw = request.form.get(name, "").strip()
             if raw.isdigit() and 1 <= int(raw) <= 5:
-                answers[str(q["no"])] = int(raw)
+                answers[str(q["id"])] = int(raw)
             elif q["required"]:
                 missing.append(q["no"])
         else:
             raw = request.form.get(name, "").strip()
             if raw:
-                answers[str(q["no"])] = raw
+                answers[str(q["id"])] = raw
             elif q["required"]:
                 missing.append(q["no"])
     return answers, missing
@@ -137,14 +138,14 @@ def questionnaire(role):
     if account["role"] != role:
         abort(403)
 
-    quiz = QUESTIONNAIRES[role]
+    quiz = qbank.questionnaire(role, school=account.get("school"))
     info = ROLES[role]
 
     if request.method == "POST":
         school = (request.form.get("school") or "").strip()
         district = (request.form.get("district") or "").strip()
         contact = (request.form.get("contact") or "").strip()
-        answers, missing = _collect_answers(role)
+        answers, missing = _collect_answers(quiz["questions"])
 
         errors = []
         if not school:
@@ -167,7 +168,7 @@ def questionnaire(role):
         respondent = store.create_respondent(
             role=role, school=school, district=district, contact=contact,
             account_id=account["id"])
-        scores = analysis.score_submission(role, answers)
+        scores = analysis.score_submission(role, answers, quiz["questions"])
         submission_id = store.add_submission(
             respondent_id=respondent["id"], role=role, answers=answers,
             scores=scores, total=scores["total"], level_code=scores["level"]["code"],
@@ -175,7 +176,8 @@ def questionnaire(role):
         )
         meta = {"school": school, "district": district}
         threading.Thread(
-            target=_background_analysis, args=(submission_id, role, answers, scores, meta), daemon=True
+            target=_background_analysis,
+            args=(submission_id, role, answers, scores, meta, quiz["questions"]), daemon=True
         ).start()
         return redirect(url_for("public.result", code=respondent["code"]))
 
@@ -187,9 +189,9 @@ def questionnaire(role):
     )
 
 
-def _background_analysis(submission_id, role, answers, scores, meta):
+def _background_analysis(submission_id, role, answers, scores, meta, questions=None):
     try:
-        text, status, model = analysis.analyze_submission(role, answers, scores, meta)
+        text, status, model = analysis.analyze_submission(role, answers, scores, meta, questions)
         store.update_submission_ai(submission_id, text, status, model)
     except Exception as exc:  # 后台线程不能影响提交结果
         print("后台 AI 分析异常：", exc)
@@ -210,11 +212,13 @@ def result(code):
     if not _can_view(account, sub["account_id"]):
         abort(403)
     answers = json.loads(sub["answers_json"] or "{}")
-    scores = analysis.parse_scores(sub["scores_json"]) or analysis.score_submission(sub["role"], answers)
+    all_questions = qbank.all_questions_for_export(sub["role"])
+    scores = analysis.parse_scores(sub["scores_json"]) or analysis.score_submission(
+        sub["role"], answers, all_questions)
     return render_template(
         "result.html", sub=sub, scores=scores, role_info=ROLES.get(sub["role"], {}),
-        rows=answer_rows(sub["role"], answers),
-        likert_count=len(likert_questions(sub["role"])),
+        rows=answer_rows(sub["role"], answers, all_questions),
+        likert_count=sum(1 for q in all_questions if q["type"] == "likert"),
     )
 
 
@@ -228,9 +232,11 @@ def analyze_now(code):
     if not _can_view(account, sub["account_id"]):
         return {"ok": False, "msg": "无权操作"}, 403
     answers = json.loads(sub["answers_json"] or "{}")
-    scores = analysis.parse_scores(sub["scores_json"]) or analysis.score_submission(sub["role"], answers)
+    all_questions = qbank.all_questions_for_export(sub["role"])
+    scores = analysis.parse_scores(sub["scores_json"]) or analysis.score_submission(
+        sub["role"], answers, all_questions)
     meta = {"school": sub["school"], "district": sub["district"]}
-    text, status, model = analysis.analyze_submission(sub["role"], answers, scores, meta)
+    text, status, model = analysis.analyze_submission(sub["role"], answers, scores, meta, all_questions)
     store.update_submission_ai(sub["id"], text, status, model)
     return {"ok": status != "failed", "status": status, "text": text}
 
@@ -339,3 +345,110 @@ def my_records():
         materials=(store.list_evidence_sets_by_account(account["id"])
                    if account["role"] == "school_admin" else []),
     )
+
+
+# ------------------------------------------------------------------ 本校附加题（学校账号）
+def _own_school(account):
+    return (account.get("school") or "").strip()
+
+
+def _require_own_question(account, question_id):
+    row = store.get_question(question_id)
+    if not row:
+        abort(404)
+    if row["scope"] != "school" or (row["school"] or "").strip() != _own_school(account):
+        abort(403)
+    return row
+
+
+def _render_school_questions(account, role, editing=None):
+    school = _own_school(account)
+    rows = store.list_questions(role=role, scope="school", school=school,
+                                include_inactive=True) if school else []
+    return render_template("school_questions.html", account=account, role=role, roles=ROLES,
+                           rows=rows, dimensions=qbank.dimension_names(role),
+                           question_types=qbank.QUESTION_TYPES, sections=qbank.SECTIONS,
+                           scope="school", school=school, editing=editing)
+
+
+@bp.route("/my/questions")
+@auth.role_required("school_admin")
+def school_questions():
+    account = auth.current_account()
+    role = request.args.get("role") or "teacher"
+    if role not in QUESTIONNAIRE_ROLES:
+        role = "teacher"
+    return _render_school_questions(account, role)
+
+
+@bp.route("/my/questions/new", methods=["POST"])
+@auth.role_required("school_admin")
+def school_question_new():
+    account = auth.current_account()
+    school = _own_school(account)
+    role = request.form.get("role") or "teacher"
+    if not school:
+        flash("请先在「提交学校佐证材料」里填写学校名称", "error")
+        return redirect(url_for("public.school_questions", role=role))
+    try:
+        qbank.create_question(
+            role=role,
+            section=request.form.get("section") or "basic",
+            qtype=request.form.get("type") or "single",
+            title=request.form.get("title") or "",
+            options_text=request.form.get("options_text") or "",
+            required=bool(request.form.get("required")),
+            scored=bool(request.form.get("scored")),
+            dimension=(request.form.get("dimension") or "").strip() or None,
+            scope="school", school=school,
+        )
+        flash("已新增本校附加题", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("public.school_questions", role=role))
+
+
+@bp.route("/my/questions/<int:question_id>/edit", methods=["GET", "POST"])
+@auth.role_required("school_admin")
+def school_question_edit(question_id):
+    account = auth.current_account()
+    row = _require_own_question(account, question_id)
+    if request.method == "POST":
+        try:
+            qbank.update_question(
+                question_id,
+                section=request.form.get("section") or row["section"],
+                type=request.form.get("type") or row["type"],
+                title=request.form.get("title") or "",
+                required=1 if request.form.get("required") else 0,
+                scored=bool(request.form.get("scored")),
+                dimension=(request.form.get("dimension") or "").strip() or None,
+                options_json=qbank._options_payload(request.form.get("type") or row["type"],
+                                                    request.form.get("options_text") or ""),
+            )
+            flash("已保存修改", "success")
+        except ValueError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("public.school_questions", role=row["role"]))
+    return _render_school_questions(account, row["role"], editing=row)
+
+
+@bp.route("/my/questions/<int:question_id>/toggle", methods=["POST"])
+@auth.role_required("school_admin")
+def school_question_toggle(question_id):
+    account = auth.current_account()
+    row = _require_own_question(account, question_id)
+    store.update_question(question_id, active=0 if row["active"] else 1)
+    flash("已" + ("停用" if row["active"] else "启用") + "该题", "success")
+    return redirect(url_for("public.school_questions", role=row["role"]))
+
+
+@bp.route("/my/questions/<int:question_id>/delete", methods=["POST"])
+@auth.role_required("school_admin")
+def school_question_delete(question_id):
+    account = auth.current_account()
+    row = _require_own_question(account, question_id)
+    answered = store.count_answers_for_question(question_id)
+    result = qbank.delete_question(question_id, answered)
+    flash("该题已被作答，已改为停用" if result == "disabled" else "已删除该题", "success")
+    return redirect(url_for("public.school_questions", role=row["role"]))

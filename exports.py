@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """导出：答卷 Excel / CSV、佐证材料压缩包。
 
-openpyxl 只在需要生成 xlsx 时才导入；缺失时抛出 NoExcelError，由调用方退化为 CSV。
+题目一律来自数据库题库；导出时会带上该身份的全部题目（含已停用、含各校附加题），
+以保证历史答案里出现的题号都能找到题面。
 """
 import csv
 import io
@@ -9,8 +10,9 @@ import json
 import os
 import zipfile
 
-from content import EVIDENCE_ITEMS, QUESTIONNAIRES, ROLES
+import qbank
 import store
+from content import EVIDENCE_ITEMS, ROLES
 
 try:  # 可选依赖
     from openpyxl import Workbook
@@ -36,12 +38,13 @@ def _answers_dict(row):
         return {}
 
 
-def answer_rows(role, answers):
-    """把作答字典整理成 [(题号, 题干, 答案文本)]，用于页面展示与导出。"""
+def answer_rows(role, answers, questions=None):
+    """把作答整理成 [(题号, 题干, 答案文本, 分区)]，用于页面展示与导出。"""
+    questions = questions if questions is not None else qbank.all_questions_for_export(role)
     norm = {str(k): v for k, v in (answers or {}).items()}
     rows = []
-    for q in QUESTIONNAIRES[role]["questions"]:
-        raw = norm.get(str(q["no"]))
+    for q in questions:
+        raw = norm.get(str(q["id"]))
         if raw in (None, "", []):
             continue
         if isinstance(raw, list):
@@ -64,17 +67,21 @@ def _level_text(row):
     return f"{level['code']} {level['name']}" if row["total"] is not None else ""
 
 
-def headers_for(role, include_scored_only=False):
+def headers_for(role, questions=None):
+    questions = questions if questions is not None else qbank.all_questions_for_export(role)
     heads = ["答卷编号", "身份", "学校", "地区", "联系方式", "收集渠道", "提交时间", "综合得分", "成熟度等级"]
-    for q in QUESTIONNAIRES[role]["questions"]:
-        if include_scored_only and q["type"] != "likert":
-            continue
-        heads.append(f"{'第二部分' if q['section'] == 'maturity' else '第一部分'}第{q['no']}题 {q['title']}")
+    for q in questions:
+        prefix = "第一部分" if q["section"] == "basic" else "第二部分"
+        scope = ""
+        if q["scope"] == "school":
+            scope = "（本校附加）"
+        heads.append(f"{prefix}第{q['no']}题{scope} {q['title']}")
     heads += ["维度得分", "AI分析"]
     return heads
 
 
-def rows_for(role, subs):
+def rows_for(role, subs, questions=None):
+    questions = questions if questions is not None else qbank.all_questions_for_export(role)
     out = []
     for row in subs:
         answers = _answers_dict(row)
@@ -84,8 +91,8 @@ def rows_for(role, subs):
             CHANNEL_LABELS.get(row["channel"], row["channel"]),
             row["created_at"], row["total"], _level_text(row),
         ]
-        for q in QUESTIONNAIRES[role]["questions"]:
-            raw = answers.get(str(q["no"]))
+        for q in questions:
+            raw = answers.get(str(q["id"]))
             if isinstance(raw, list):
                 raw = "、".join(str(x) for x in raw)
             line.append("" if raw is None else raw)
@@ -102,12 +109,13 @@ def rows_for(role, subs):
     return out
 
 
-def build_csv(role, subs):
+def build_csv(role, subs, questions=None):
+    questions = questions if questions is not None else qbank.all_questions_for_export(role)
     buf = io.StringIO()
     buf.write("\ufeff")  # Excel 直接打开不乱码
     writer = csv.writer(buf)
-    writer.writerow(headers_for(role))
-    writer.writerows(rows_for(role, subs))
+    writer.writerow(headers_for(role, questions))
+    writer.writerows(rows_for(role, subs, questions))
     return buf.getvalue()
 
 
@@ -139,16 +147,17 @@ def build_xlsx(submissions_by_role):
         subs = submissions_by_role.get(role) or []
         if not subs:
             continue
+        questions = qbank.all_questions_for_export(role)
         ws = wb.create_sheet(ROLES.get(role, {}).get("short", role)[:20])
-        ws.append(headers_for(role))
+        ws.append(headers_for(role, questions))
         for cell in ws[1]:
             cell.fill, cell.font = head_fill, head_font
             cell.alignment = Alignment(wrap_text=True, vertical="center")
-        for line in rows_for(role, subs):
+        for line in rows_for(role, subs, questions):
             ws.append(line)
         widths = [12, 12, 18, 10, 14, 16, 20, 10, 12]
-        widths += [28] * (len(headers_for(role)) - len(widths) - 2) + [30, 60]
-        for idx, width in enumerate(widths[:len(headers_for(role))], start=1):
+        widths += [28] * max(0, len(questions)) + [30, 60]
+        for idx, width in enumerate(widths[:len(headers_for(role, questions))], start=1):
             ws.column_dimensions[ws.cell(row=1, column=idx).column_letter].width = width
         ws.freeze_panes = "A2"
 

@@ -55,7 +55,7 @@
 
       <ol class="q-list">
         {% for q in sec_items %}
-        {% set key = q.no|string %}
+        {% set key = q.id|string %}
         {% set cur = answers.get(key) %}
         <li class="q-item {% if q.no in missing %}q-missing{% endif %}" id="q-{{ q.no }}">
           <p class="q-title">
@@ -68,7 +68,7 @@
             <div class="opt-list">
               {% for opt in q.options %}
               <label class="opt">
-                <input type="radio" name="q{{ q.no }}" value="{{ opt }}" {% if cur == opt %}checked{% endif %}>
+                <input type="radio" name="q{{ q.id }}" value="{{ opt }}" {% if cur == opt %}checked{% endif %}>
                 <span class="opt-text">{{ opt }}</span>
               </label>
               {% endfor %}
@@ -78,7 +78,7 @@
             <div class="opt-list">
               {% for opt in q.options %}
               <label class="opt">
-                <input type="checkbox" name="q{{ q.no }}" value="{{ opt }}"
+                <input type="checkbox" name="q{{ q.id }}" value="{{ opt }}"
                        {% if cur and opt in cur %}checked{% endif %}>
                 <span class="opt-text">{{ opt }}</span>
               </label>
@@ -89,7 +89,7 @@
             <div class="likert">
               {% for value, label in [(1,'非常不符合'),(2,'比较不符合'),(3,'一般'),(4,'比较符合'),(5,'非常符合')] %}
               <label class="likert-opt">
-                <input type="radio" name="q{{ q.no }}" value="{{ value }}"
+                <input type="radio" name="q{{ q.id }}" value="{{ value }}"
                        {% if cur and cur|string == value|string %}checked{% endif %}>
                 <span class="likert-num">{{ value }}</span>
                 <span class="likert-label">{{ label }}</span>

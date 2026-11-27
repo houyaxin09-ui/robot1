@@ -347,3 +347,31 @@ body.dark .opt input:checked + .opt-text { color: #7fb0ff; }
 body.dark .legacy-btn { background: #2f6fed; }
 body.dark .legacy-btn:hover { background: #2566dd; }
 body.dark .brand-mark { filter: brightness(.9); }
+/* 题库管理 */
+.role-tabs { display: flex; gap: 6px; margin: 10px 0 6px; flex-wrap: wrap; }
+.role-tab { padding: 6px 14px; border: 1px solid var(--line); border-radius: 20px; color: var(--ink-2); font-size: .88rem; }
+.role-tab.active { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); font-weight: 600; }
+.q-title-cell { max-width: 420px; }
+.row-off td { color: var(--muted); background: #fafbfc; }
+.panel.nested { box-shadow: none; border-style: dashed; margin-top: 14px; }
+.field.span-2 { grid-column: span 2; }
+label.check { display: flex; align-items: center; gap: 6px; font-size: .9rem; }
+@media (max-width: 760px) {
+  .field.span-2 { grid-column: span 1; }
+  .q-title-cell { max-width: 240px; }
+  .role-tabs { overflow-x: auto; }
+}
+
+/* 题库表格：固定列宽，题干占主空间 */
+.q-table { table-layout: fixed; }
+.q-table th:nth-child(1) { width: 58px; }
+.q-table th:nth-child(2) { width: 58px; }
+.q-table th:nth-child(3) { width: 48px; }
+.q-table th:nth-child(4) { width: 74px; }
+.q-table th:nth-child(6) { width: 46px; }
+.q-table th:nth-child(7) { width: 52px; }
+.q-table th:nth-child(8) { width: 92px; }
+.q-table th:nth-child(9) { width: 58px; }
+.q-table th:nth-child(10) { width: 208px; }
+.q-table td { word-break: break-word; }
+.q-table td.q-title-cell { max-width: none; }

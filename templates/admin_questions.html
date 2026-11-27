@@ -1,0 +1,15 @@
+{% extends "admin_base.html" %}
+{% block title %}题库管理{% endblock %}
+{% block admin %}
+<h1 class="page-title">题库管理</h1>
+<section class="panel">
+  {% set list_endpoint = 'admin.questions' %}
+  {% set new_endpoint = 'admin.question_new' %}
+  {% set edit_endpoint = 'admin.question_edit' %}
+  {% set toggle_endpoint = 'admin.question_toggle' %}
+  {% set delete_endpoint = 'admin.question_delete' %}
+  {% set restore_endpoint = 'admin.question_restore' %}
+  {% set show_restore = true %}
+  {% include "_questions_body.html" %}
+</section>
+{% endblock %}

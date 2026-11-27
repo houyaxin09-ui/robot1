@@ -22,17 +22,25 @@ os.environ["AI_ENABLED"] = "0"  # 不调用大模型
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+import qbank  # noqa: E402
 import store  # noqa: E402
 from app import app  # noqa: E402
-from content import QUESTIONNAIRES, ROLES  # noqa: E402
+from content import ROLES  # noqa: E402
 
 PASSWORD = store.DEFAULT_PASSWORD
 
 
-def build_form(role, school="测试中学", likert_value=4):
-    data = {"school": school, "district": "陕西省西安市", "contact": "13800000000"}
-    for q in QUESTIONNAIRES[role]["questions"]:
-        name = f"q{q['no']}"
+USERNAME_BY_ROLE = {"teacher": "teacher", "education_manager": "education_manager", "student": "student"}
+
+
+def build_form(role, school=None, likert_value=4):
+    """按登录账号的学校组装完整作答：学校附加题只有该校填答者会看到。"""
+    account = store.get_account_by_username(USERNAME_BY_ROLE.get(role, role)) or {}
+    account_school = (account.get("school") or "").strip()
+    form_school = school or account_school or "测试中学"
+    data = {"school": form_school, "district": "陕西省西安市", "contact": "13800000000"}
+    for q in qbank.questions_for(role, account_school or form_school):
+        name = f"q{q['id']}"
         if q["type"] == "multi":
             data[name] = [q["options"][0], q["options"][1]]
         elif q["type"] == "likert":
@@ -43,9 +51,9 @@ def build_form(role, school="测试中学", likert_value=4):
 
 
 def wjx_csv_payload(role, school="西安市第X中学"):
-    headers = ["序号", "提交答卷时间", "学校名称"] + [q["title"] for q in QUESTIONNAIRES[role]["questions"]]
+    headers = ["序号", "提交答卷时间", "学校名称"] + [q["title"] for q in qbank.questions_for(role, school)]
     row = ["1", "2026-11-24 10:00:00", school]
-    for q in QUESTIONNAIRES[role]["questions"]:
+    for q in qbank.questions_for(role, school):
         if q["type"] == "multi":
             row.append(q["options"][0])
         elif q["type"] == "likert":
@@ -283,7 +291,7 @@ class MaturityAppTest(unittest.TestCase):
         self.client.post("/login", data={"username": "manager", "password": PASSWORD})
         headers = ["序号", "提交答卷时间", "学校名称"]
         row = ["9", "2026-11-24 11:00:00", "带编号中学"]
-        for i, q in enumerate(QUESTIONNAIRES["teacher"]["questions"], start=1):
+        for i, q in enumerate(qbank.questions_for("teacher"), start=1):
             headers.append((("%d、" % i) if i % 2 else ("第%d题 " % i)) + q["title"])
             if q["type"] == "multi":
                 row.append("|".join(["A." + q["options"][0], "C." + q["options"][2]]))
@@ -330,6 +338,94 @@ class MaturityAppTest(unittest.TestCase):
         self.assertIn("西安市第X中学", names)
         entry = next(s for s in summary if s["school"] == "西安市第X中学")
         self.assertIsNotNone(entry["total"])
+
+
+    # ---------------- 题库：增删改、学校附加题
+    def test_admin_can_add_and_edit_questions(self):
+        client = app.test_client()
+        client.post("/login", data={"username": "manager", "password": PASSWORD})
+
+        before = len(store.list_questions(role="teacher", include_inactive=True))
+        resp = client.post("/admin/questions/new", data={
+            "role": "teacher", "section": "maturity", "type": "likert",
+            "title": "【测试】我会主动向同事分享数字化教学经验。",
+            "required": "on", "scored": "on", "dimension": "规划与治理参与",
+        })
+        self.assertEqual(resp.status_code, 302)
+        rows = store.list_questions(role="teacher", include_inactive=True)
+        self.assertEqual(len(rows), before + 1)
+        added = [q for q in rows if "测试" in q["title"]]
+        self.assertTrue(added)
+        self.assertEqual(added[0]["scored"], 1)
+        self.assertEqual(added[0]["dimension"], "规划与治理参与")
+
+        # 教师问卷里能看到这道题，并参与计分
+        teacher = app.test_client()
+        teacher.post("/login", data={"username": "teacher", "password": PASSWORD})
+        html = teacher.get("/q/teacher").get_data(as_text=True)
+        self.assertIn("我会主动向同事分享数字化教学经验", html)
+
+        form = build_form("teacher", likert_value=5, school="题库中学")
+        resp = teacher.post("/q/teacher", data=form)
+        self.assertEqual(resp.status_code, 302, resp.get_data(as_text=True)[:300])
+        code = resp.headers["Location"].rsplit("/", 1)[-1]
+        sub = store.get_submission_by_code(code)
+        self.assertEqual(sub["total"], 100.0)
+
+        # 编辑题干
+        qid = added[0]["id"]
+        resp = teacher.post("/admin/questions/%d/edit" % qid, data={
+            "role": "teacher", "section": "maturity", "type": "likert",
+            "title": "【测试】修改后的题干", "required": "on", "scored": "on",
+            "dimension": "规划与治理参与",
+        })
+        self.assertEqual(resp.status_code, 403)  # 教师无权改题库
+        resp = client.post("/admin/questions/%d/edit" % qid, data={
+            "role": "teacher", "section": "maturity", "type": "likert",
+            "title": "【测试】修改后的题干", "required": "on", "scored": "on",
+            "dimension": "规划与治理参与",
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(store.get_question(qid)["title"], "【测试】修改后的题干")
+
+    def test_delete_answered_question_becomes_inactive(self):
+        client = app.test_client()
+        client.post("/login", data={"username": "manager", "password": PASSWORD})
+        rows = [q for q in store.list_questions(role="teacher", include_inactive=True)
+                if q["title"].startswith("【测试】")]
+        self.assertTrue(rows)
+        qid = rows[0]["id"]
+        client.post("/admin/questions/%d/delete" % qid)
+        row = store.get_question(qid)
+        self.assertIsNotNone(row)          # 有过作答 → 保留但停用
+        self.assertEqual(row["active"], 0)
+
+    def test_school_scope_question_only_for_that_school(self):
+        # 学校账号给本校加一道附加题
+        school_client = app.test_client()
+        school_client.post("/login", data={"username": "school", "password": PASSWORD})
+        store.update_account(store.get_account_by_username("school")["id"], school="附属实验中学")
+        resp = school_client.post("/my/questions/new", data={
+            "role": "teacher", "section": "basic", "type": "single",
+            "title": "【本校】您参加过几次校内数字化教学工作坊？",
+            "options_text": "0 次\n1-2 次\n3 次以上", "required": "on",
+        })
+        self.assertEqual(resp.status_code, 302)
+
+        rows = store.list_questions(role="teacher", scope="school", school="附属实验中学",
+                                    include_inactive=True)
+        self.assertTrue([q for q in rows if "工作坊" in q["title"]])
+
+        # 学校名匹配的教师能看到；其他学校的教师看不到
+        store.update_account(store.get_account_by_username("teacher")["id"], school="附属实验中学")
+        teacher = app.test_client()
+        teacher.post("/login", data={"username": "teacher", "password": PASSWORD})
+        self.assertIn("工作坊", teacher.get("/q/teacher").get_data(as_text=True))
+
+        store.update_account(store.get_account_by_username("student")["id"], school="另一所中学")
+        student = app.test_client()
+        student.post("/login", data={"username": "student", "password": PASSWORD})
+        self.assertNotIn("工作坊", student.get("/q/student").get_data(as_text=True))
 
 
 if __name__ == "__main__":

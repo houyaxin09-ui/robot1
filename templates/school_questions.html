@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}本校附加题 · {{ roles[role].label }}{% endblock %}
+
+{% block content %}
+<h1 class="page-title">本校附加题</h1>
+{% if not account.school %}
+  <section class="panel">
+    <p class="muted">请先在「提交学校佐证材料」里填写学校名称，之后才能维护本校附加题。</p>
+    <a class="btn btn-primary" href="{{ url_for('public.evidence') }}">去填写学校名称</a>
+  </section>
+{% else %}
+<section class="panel">
+  {% set list_endpoint = 'public.school_questions' %}
+  {% set new_endpoint = 'public.school_question_new' %}
+  {% set edit_endpoint = 'public.school_question_edit' %}
+  {% set toggle_endpoint = 'public.school_question_toggle' %}
+  {% set delete_endpoint = 'public.school_question_delete' %}
+  {% set show_restore = false %}
+  {% include "_questions_body.html" %}
+</section>
+{% endif %}
+{% endblock %}

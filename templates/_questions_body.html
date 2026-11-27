@@ -1,0 +1,129 @@
+<div class="panel-head">
+  <h2 class="panel-title">题库管理 · {{ roles[role].label }}</h2>
+  <div class="btn-row">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for(list_endpoint, role=role) }}">刷新</a>
+    {% if show_restore %}
+    <form method="post" action="{{ url_for(restore_endpoint) }}" class="inline-form">
+      <input type="hidden" name="role" value="{{ role }}">
+      <button class="btn btn-ghost btn-sm" type="submit">恢复内置题目</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="role-tabs">
+  {% for key in ['teacher', 'education_manager', 'student'] %}
+    <a class="role-tab {% if role == key %}active{% endif %}" href="{{ url_for(list_endpoint, role=key) }}">{{ roles[key].short }}</a>
+  {% endfor %}
+</div>
+
+<p class="muted small">
+  {% if scope == 'school' %}
+    这里维护的是 <b>本校专属附加题</b>（只对本校填答者显示，不影响其他学校）。公用题库由课题组管理员统一维护。
+  {% else %}
+    公用题库对全部填答者生效。删除已被作答过的题时，系统会自动改为「停用」，避免历史答卷失去题面。
+  {% endif %}
+  量表题可勾选「计入得分」并归属到某个维度：该维度得分按“已作答题目均值”计算，原有权重不变。
+</p>
+
+<table class="table q-table">
+  <thead>
+    <tr><th>范围</th><th>分区</th><th>题号</th><th>题型</th><th>题干</th><th>必答</th><th>计分</th><th>维度</th><th>状态</th><th>操作</th></tr>
+  </thead>
+  <tbody>
+    {% for q in rows %}
+    <tr class="{% if not q.active %}row-off{% endif %}">
+      <td class="small nowrap">{{ '公用' if q.scope == 'global' else '本校' }}</td>
+      <td class="small nowrap">{{ '基本' if q.section == 'basic' else '量表' }}</td>
+      <td>{{ q.no }}</td>
+      <td class="small nowrap">{{ question_types.get(q.type, q.type) }}</td>
+      <td class="q-title-cell">{{ q.title }}</td>
+      <td class="small">{{ '是' if q.required else '否' }}</td>
+      <td class="small nowrap">{{ '计分' if q.scored else '—' }}</td>
+      <td class="small">{{ q.dimension or '—' }}</td>
+      <td>{% if q.active %}<span class="badge ok">启用</span>{% else %}<span class="badge off">停用</span>{% endif %}</td>
+      <td class="actions">
+        <a class="btn btn-ghost btn-sm" href="{{ url_for(edit_endpoint, question_id=q.id) }}">编辑</a>
+        <form method="post" action="{{ url_for(toggle_endpoint, question_id=q.id) }}" class="inline-form">
+          <button class="btn btn-ghost btn-sm" type="submit">{{ '停用' if q.active else '启用' }}</button>
+        </form>
+        <form method="post" action="{{ url_for(delete_endpoint, question_id=q.id) }}" class="inline-form"
+              onsubmit="return confirm('确定删除这道题？已被作答过的题会改为停用。');">
+          <button class="btn btn-ghost btn-sm" type="submit">删除</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="10" class="muted">这个身份下还没有题目</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<section class="panel nested">
+  <h3>{{ '编辑题目 #' + editing.no|string if editing else '新增题目' }}</h3>
+  <form method="post" action="{{ url_for(edit_endpoint, question_id=editing.id) if editing else url_for(new_endpoint) }}"
+        class="grid-2" id="qForm">
+    <input type="hidden" name="role" value="{{ role }}">
+    <label class="field">
+      <span class="field-label">分区</span>
+      <select name="section" id="qSection">
+        {% for key, label in sections.items() %}
+        <option value="{{ key }}" {% if editing and editing.section == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span class="field-label">题型</span>
+      <select name="type" id="qType">
+        {% for key, label in question_types.items() %}
+        <option value="{{ key }}" {% if editing and editing.type == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field span-2">
+      <span class="field-label">题干</span>
+      <input type="text" name="title" required value="{{ editing.title if editing else '' }}">
+    </label>
+    <label class="field span-2" id="optsField">
+      <span class="field-label">选项（每行一个；量表题不需要填）</span>
+      <textarea name="options_text" rows="4" placeholder="例如：&#10;男&#10;女">{{ editing.options_json and editing.options_json[2:-2].replace('", "', '\n') or '' }}</textarea>
+    </label>
+    <label class="field">
+      <span class="field-label">是否必答</span>
+      <label class="check"><input type="checkbox" name="required" {% if not editing or editing.required %}checked{% endif %}> 必答</label>
+    </label>
+    <label class="field">
+      <span class="field-label">是否计入成熟度得分</span>
+      <label class="check"><input type="checkbox" name="scored" id="qScored" {% if editing and editing.scored %}checked{% endif %}> 计分</label>
+    </label>
+    <label class="field" id="dimField">
+      <span class="field-label">所属维度（仅计入得分的量表题需要）</span>
+      <select name="dimension">
+        <option value="">（不计分）</option>
+        {% for d in dimensions %}
+        <option value="{{ d }}" {% if editing and editing.dimension == d %}selected{% endif %}>{{ d }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="field span-2 btn-row">
+      <button class="btn btn-primary" type="submit">{{ '保存修改' if editing else '新增题目' }}</button>
+      {% if editing %}<a class="btn btn-ghost" href="{{ url_for(list_endpoint, role=role) }}">取消</a>{% endif %}
+    </div>
+  </form>
+</section>
+
+<script>
+  (function () {
+    var section = document.getElementById('qSection');
+    var type = document.getElementById('qType');
+    function sync() {
+      var isMaturity = section.value === 'maturity';
+      var isLikert = type.value === 'likert';
+      document.getElementById('dimField').style.display = (isMaturity && isLikert) ? '' : 'none';
+      document.getElementById('optsField').style.display = isLikert ? 'none' : '';
+    }
+    section.addEventListener('change', sync);
+    type.addEventListener('change', sync);
+    sync();
+  })();
+</script>
