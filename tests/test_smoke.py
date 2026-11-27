@@ -110,13 +110,15 @@ class MaturityAppTest(unittest.TestCase):
         client = app.test_client()
         client.post("/login", data={"username": "teacher", "password": PASSWORD})
         html = client.get("/home").get_data(as_text=True)
-        self.assertIn("填写问卷", html)
-        self.assertIn("我的答卷", html)
+        self.assertIn("填写正式问卷", html)
+        self.assertIn("我的答卷与评估结果", html)
+        self.assertIn("切换暗色模式", html)
 
         school = app.test_client()
         school.post("/login", data={"username": "school", "password": PASSWORD})
         html = school.get("/home").get_data(as_text=True)
-        self.assertIn("提交佐证材料", html)
+        self.assertIn("提交学校佐证材料", html)
+        self.assertIn("查看材料提交记录", html)
 
     # ---------------- 问卷：可多次填写、越权查看被拒
     def test_teacher_can_submit_repeatedly(self):

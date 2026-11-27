@@ -298,3 +298,52 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(47, 111, 237
 .tiny-input { width: 76px; }
 td.actions { white-space: normal; min-width: 210px; }
 td.actions .inline-form { display: inline-flex; gap: 4px; align-items: center; margin: 2px 4px 2px 0; }
+/* ================= 最初版首页 ================= */
+.legacy-home { max-width: 760px; margin: 3vh auto 0; text-align: center; }
+.legacy-home h1 { font-size: 1.6rem; margin-bottom: 10px; }
+.role-line { color: var(--ink-2); margin: 0 0 22px; }
+.legacy-menu { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.legacy-btn {
+  display: inline-block; padding: 9px 18px; border: none; border-radius: 6px;
+  background: #3478f5; color: #fff; font-size: .95rem; cursor: pointer;
+  font-family: inherit; line-height: 1.4; text-decoration: none;
+}
+.legacy-btn:hover { background: #2566dd; }
+.legacy-btn:active { background: #1f56bc; }
+.legacy-extra { margin-top: 22px; font-size: .85rem; color: var(--muted); }
+
+/* ================= 暗色模式 ================= */
+body.dark {
+  --bg: #16181c; --card: #1f2227; --ink: #e8eaed; --ink-2: #b9bfc8;
+  --muted: #8b929c; --line: #2f343b; --brand-soft: #1c2a3d;
+  --shadow: 0 6px 24px rgba(0, 0, 0, .45);
+}
+body.dark .site-head, body.dark .site-foot, body.dark .login-card, body.dark .panel,
+body.dark .home-head, body.dark .form-head, body.dark .result-head, body.dark .kpi,
+body.dark .admin-nav, body.dark .filter-bar, body.dark .ai-box { background: var(--card); }
+body.dark .table th { background: #22262c; }
+body.dark .table tr:hover td { background: #232830; }
+body.dark input[type=text], body.dark input[type=password], body.dark input[type=file],
+body.dark select, body.dark textarea { background: #22262c; color: var(--ink); border-color: var(--line); }
+body.dark .btn-ghost { background: #22262c; }
+body.dark .btn-ghost { color: var(--ink-2); }
+body.dark .opt { border-color: var(--line); }
+body.dark .opt:hover { background: #232a33; }
+body.dark .likert-opt:has(input:checked) { background: #243449; }
+body.dark .badge.ok { background: #163223; color: #7ee2a8; }
+body.dark .badge.off { background: #3a1d1d; color: #f4a3a3; }
+body.dark .q-missing { background: #2a1d1f; }
+body.dark .evidence-item, body.dark .q-item, body.dark .link-row { border-color: var(--line); }
+/* 首页贴近最初版：隐藏顶部导航条，只保留标题与按钮 */
+.page-home .site-head { display: none; }
+.page-home .wrap { padding-top: 6vh; }
+/* 暗色模式细节修正 */
+body.dark .submit-bar { background: rgba(31, 34, 39, .96); border-color: var(--line); }
+body.dark .result-score { box-shadow: inset 0 0 0 8px var(--card), 0 0 0 1px var(--line); }
+body.dark .result-score { background: conic-gradient(var(--level-color) 0deg var(--deg, 0deg), #2a2f36 var(--deg, 0deg) 360deg); }
+body.dark .ai-box { background: #1b1f24; border-color: var(--line); }
+body.dark .evidence-summary-row.has-file { background: #17301f; }
+body.dark .opt input:checked + .opt-text { color: #7fb0ff; }
+body.dark .legacy-btn { background: #2f6fed; }
+body.dark .legacy-btn:hover { background: #2566dd; }
+body.dark .brand-mark { filter: brightness(.9); }

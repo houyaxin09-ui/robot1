@@ -23,3 +23,17 @@
     });
   });
 })();
+
+/* 暗色模式：记忆在 localStorage，跨页面生效（与最初版的“切换暗色模式”一致） */
+(function () {
+  try {
+    if (localStorage.getItem('theme') === 'dark') { document.body.classList.add('dark'); }
+  } catch (e) { /* 隐私模式下忽略 */ }
+})();
+
+function toggleDarkMode() {
+  document.body.classList.toggle('dark');
+  try {
+    localStorage.setItem('theme', document.body.classList.contains('dark') ? 'dark' : 'light');
+  } catch (e) { /* 忽略 */ }
+}
