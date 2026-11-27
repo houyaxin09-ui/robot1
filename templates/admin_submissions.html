@@ -1,0 +1,55 @@
+{% extends "admin_base.html" %}
+{% block title %}答卷明细{% endblock %}
+{% block admin %}
+<h1 class="page-title">答卷明细</h1>
+
+<form class="filter-bar" method="get">
+  <select name="role">
+    <option value="">全部身份</option>
+    {% for key, info in roles.items() if info.kind == 'questionnaire' %}
+    <option value="{{ key }}" {% if filters.role == key %}selected{% endif %}>{{ info.label }}</option>
+    {% endfor %}
+  </select>
+  <select name="channel">
+    <option value="">全部渠道</option>
+    <option value="online" {% if filters.channel == 'online' %}selected{% endif %}>本系统在线填写</option>
+    <option value="wenjuanxing" {% if filters.channel == 'wenjuanxing' %}selected{% endif %}>问卷星导入</option>
+  </select>
+  <select name="level">
+    <option value="">全部等级</option>
+    {% for lv in levels %}
+    <option value="{{ lv.code }}" {% if filters.level == lv.code %}selected{% endif %}>{{ lv.code }} {{ lv.name }}</option>
+    {% endfor %}
+  </select>
+  <input type="text" name="school" value="{{ filters.school }}" placeholder="按学校名称搜索">
+  <button class="btn btn-primary btn-sm" type="submit">筛选</button>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.submissions') }}">重置</a>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.export_answers_xlsx', role=filters.role, channel=filters.channel) }}">导出当前结果 Excel</a>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.export_answers_csv', role=filters.role, channel=filters.channel) }}">导出 CSV</a>
+</form>
+
+<table class="table">
+  <thead>
+    <tr><th>编号</th><th>身份</th><th>学校</th><th>地区</th><th>渠道</th><th>得分</th><th>等级</th><th>AI</th><th>提交时间</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td class="nowrap">{{ r.code }}</td>
+      <td>{{ roles.get(r.role, {}).get('short', r.role) }}</td>
+      <td>{{ r.school or '未填写' }}</td>
+      <td class="small">{{ r.district or '' }}</td>
+      <td class="small">{{ '在线' if r.channel == 'online' else ('问卷星' if r.channel == 'wenjuanxing' else r.channel) }}</td>
+      <td>{{ r.total if r.total is not none else '—' }}</td>
+      <td>{{ r.level_code or '—' }}</td>
+      <td class="small">{{ {'done': '已生成', 'failed': '失败', 'pending': '生成中', 'none': '未生成', 'skipped': '未启用'}.get(r.ai_status, r.ai_status) }}</td>
+      <td class="nowrap small">{{ r.created_at }}</td>
+      <td><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.submission_detail', submission_id=r.id) }}">查看</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="10" class="muted">没有符合条件的答卷</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="muted small">最多显示最近 300 条；导出会包含全部符合条件的数据。</p>
+{% endblock %}

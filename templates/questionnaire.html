@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}{{ quiz.title }}{% endblock %}
+{% block bodyclass %}page-form{% endblock %}
+
+{% block headnav %}
+  <a class="nav-link" href="{{ url_for('public.index') }}">返回入口</a>
+{% endblock %}
+
+{% block content %}
+<header class="form-head" style="--accent: {{ info.accent }}">
+  <p class="eyebrow">{{ info.paper }}</p>
+  <h1>{{ quiz.title }}</h1>
+  <p class="greeting">{{ quiz.greeting }}</p>
+</header>
+
+{% if errors %}
+<div class="alert alert-error">
+  <strong>提交前请先完成以下内容：</strong>
+  <ul>
+    {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<form id="quizForm" method="post" novalidate>
+  <section class="panel">
+    <h2 class="panel-title"><span class="step-dot">0</span>填答者信息</h2>
+    <p class="muted small">问卷本身匿名，学校名称用于后续按学校汇总成熟度，请如实填写。</p>
+    <div class="grid-2">
+      <label class="field">
+        <span class="field-label">学校名称 <b class="req">*</b></span>
+        <input type="text" name="school" value="{{ form.school or '' }}" placeholder="例如：XX市第X中学" required>
+      </label>
+      <label class="field">
+        <span class="field-label">学校所在地（选填）</span>
+        <input type="text" name="district" value="{{ form.district or '' }}" placeholder="例如：陕西省西安市">
+      </label>
+      <label class="field">
+        <span class="field-label">联系方式（选填）</span>
+        <input type="text" name="contact" value="{{ form.contact or '' }}" placeholder="手机号或微信号，便于回访">
+      </label>
+    </div>
+  </section>
+
+  {% for sec in ['basic', 'maturity'] %}
+    {% set sec_items = quiz.questions | selectattr('section', 'equalto', sec) | list %}
+    {% if sec_items %}
+    <section class="panel">
+      <h2 class="panel-title">
+        <span class="step-dot">{{ loop.index }}</span>{{ quiz.section_titles[sec] }}
+      </h2>
+      {% if sec == 'maturity' %}
+        <p class="scale-hint">{{ quiz.maturity_hint }}</p>
+      {% endif %}
+
+      <ol class="q-list">
+        {% for q in sec_items %}
+        {% set key = q.no|string %}
+        {% set cur = answers.get(key) %}
+        <li class="q-item {% if q.no in missing %}q-missing{% endif %}" id="q-{{ q.no }}">
+          <p class="q-title">
+            <span class="q-no">{{ loop.index }}.</span> {{ q.title }}
+            {% if q.required %}<b class="req">*</b>{% endif %}
+            {% if q.dimension %}<span class="q-dim">{{ q.dimension }}</span>{% endif %}
+          </p>
+
+          {% if q.type == 'single' %}
+            <div class="opt-list">
+              {% for opt in q.options %}
+              <label class="opt">
+                <input type="radio" name="q{{ q.no }}" value="{{ opt }}" {% if cur == opt %}checked{% endif %}>
+                <span class="opt-text">{{ opt }}</span>
+              </label>
+              {% endfor %}
+            </div>
+
+          {% elif q.type == 'multi' %}
+            <div class="opt-list">
+              {% for opt in q.options %}
+              <label class="opt">
+                <input type="checkbox" name="q{{ q.no }}" value="{{ opt }}"
+                       {% if cur and opt in cur %}checked{% endif %}>
+                <span class="opt-text">{{ opt }}</span>
+              </label>
+              {% endfor %}
+            </div>
+
+          {% elif q.type == 'likert' %}
+            <div class="likert">
+              {% for value, label in [(1,'非常不符合'),(2,'比较不符合'),(3,'一般'),(4,'比较符合'),(5,'非常符合')] %}
+              <label class="likert-opt">
+                <input type="radio" name="q{{ q.no }}" value="{{ value }}"
+                       {% if cur and cur|string == value|string %}checked{% endif %}>
+                <span class="likert-num">{{ value }}</span>
+                <span class="likert-label">{{ label }}</span>
+              </label>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% endif %}
+  {% endfor %}
+
+  <div class="submit-bar">
+    <div class="progress-wrap">
+      <div class="progress"><span id="progressFill"></span></div>
+      <span class="progress-text" id="progressText">已完成 0%</span>
+    </div>
+    <button class="btn btn-primary btn-lg" type="submit">提交问卷</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var form = document.getElementById('quizForm');
+    var total = form.querySelectorAll('.q-item').length;
+    function updateProgress() {
+      var done = 0;
+      form.querySelectorAll('.q-item').forEach(function (item) {
+        var checked = item.querySelector('input:checked');
+        if (checked) { done++; item.classList.remove('q-missing'); }
+      });
+      var pct = total ? Math.round(done / total * 100) : 0;
+      document.getElementById('progressFill').style.width = pct + '%';
+      document.getElementById('progressText').textContent = '已完成 ' + done + '/' + total + ' 题';
+    }
+    form.addEventListener('change', updateProgress);
+    form.addEventListener('submit', function (ev) {
+      var missing = [];
+      form.querySelectorAll('.q-item').forEach(function (item, idx) {
+        if (!item.querySelector('input:checked')) { missing.push(item); }
+      });
+      var school = form.querySelector('input[name="school"]');
+      if (!school.value.trim()) { missing.unshift(school); }
+      if (missing.length) {
+        ev.preventDefault();
+        missing.forEach(function (m) {
+          (m.closest('.q-item') || m.closest('.field') || m).classList.add('q-missing');
+        });
+        missing[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        alert('还有 ' + missing.length + ' 处必填内容未完成，已定位到第一个位置。');
+      }
+    });
+    updateProgress();
+  })();
+</script>
+{% endblock %}

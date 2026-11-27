@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}管理端登录{% endblock %}
+{% block bodyclass %}page-admin{% endblock %}
+{% block content %}
+<section class="panel narrow center">
+  <h1>管理端登录</h1>
+  <p class="muted">仅限课题组与学校管理员使用，可查看答卷、材料与导出数据。</p>
+  <form method="post" class="stack">
+    <label class="field">
+      <span class="field-label">账号</span>
+      <input type="text" name="username" required autocomplete="username" placeholder="默认账号 manager">
+    </label>
+    <label class="field">
+      <span class="field-label">密码</span>
+      <input type="password" name="password" required autocomplete="current-password" placeholder="默认密码 123456">
+    </label>
+    <button class="btn btn-primary btn-lg" type="submit">登录</button>
+  </form>
+  <p class="muted small">首次部署请立即修改默认密码：可在服务器上用 Python 执行 store.ensure_admin_account('新账号','新密码')，或直接修改 user.db。</p>
+</section>
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "admin_base.html" %}
+{% block title %}导入答卷与材料{% endblock %}
+{% block admin %}
+<h1 class="page-title">导入答卷与佐证材料</h1>
+<p class="muted small">
+  用于“方向二”：在问卷星或微信小程序收集后，把导出的表格与材料导入本系统，
+  与在线通道的数据合并统计、统一导出。
+</p>
+
+<section class="panel">
+  <h2 class="panel-title">① 导入问卷星答卷（xlsx / csv）</h2>
+  <p class="muted small">
+    在问卷星后台“分析&amp;下载”→“下载答卷”选择 Excel 或 CSV，导入时选择对应身份。
+    系统按题面自动匹配列；匹配不到的基本情况列会被忽略。若文件里没有学校列，可在下方统一指定学校名称。
+  </p>
+  <form method="post" action="{{ url_for('admin.import_wjx') }}" enctype="multipart/form-data" class="stack">
+    <div class="grid-2">
+      <label class="field">
+        <span class="field-label">问卷身份 <b class="req">*</b></span>
+        <select name="role" required>
+          <option value="teacher">问卷1（教师版）</option>
+          <option value="education_manager">问卷2（教学管理者版）</option>
+          <option value="student">问卷3（学生版）</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">答题文件 <b class="req">*</b></span>
+        <input type="file" name="file" accept=".xlsx,.csv" required>
+      </label>
+      <label class="field">
+        <span class="field-label">统一学校名称（选填）</span>
+        <input type="text" name="school" placeholder="例：XX市第X中学；文件内无学校列时使用">
+      </label>
+      <label class="field">
+        <span class="field-label">地区（选填）</span>
+        <input type="text" name="district" placeholder="例：陕西省西安市">
+      </label>
+    </div>
+    <button class="btn btn-primary" type="submit">导入答卷</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title">② 批量导入佐证材料</h2>
+  <p class="muted small">
+    文件名以清单号开头即可自动归档，例如 <code>1_数字化转型规划.pdf</code>、<code>05 创客空间照片.zip</code>。
+    没有编号的文件会归到“未标注”。
+  </p>
+  <form method="post" action="{{ url_for('admin.import_evidence') }}" enctype="multipart/form-data" class="stack">
+    <div class="grid-2">
+      <label class="field">
+        <span class="field-label">学校名称 <b class="req">*</b></span>
+        <input type="text" name="school" required placeholder="例：XX市第X中学">
+      </label>
+      <label class="field">
+        <span class="field-label">地区（选填）</span>
+        <input type="text" name="district">
+      </label>
+      <label class="field">
+        <span class="field-label">联系人（选填）</span>
+        <input type="text" name="contact">
+      </label>
+      <label class="field">
+        <span class="field-label">说明（选填）</span>
+        <input type="text" name="note" placeholder="例：由微信小程序收集后批量上传">
+      </label>
+    </div>
+    <label class="field">
+      <span class="field-label">选择文件（可多选）</span>
+      <input type="file" name="files" multiple accept=".doc,.docx,.pdf,.jpg,.jpeg,.png,.zip" required>
+    </label>
+    <button class="btn btn-primary" type="submit">批量归档材料</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title">最近导入记录</h2>
+  <table class="table">
+    <thead><tr><th>时间</th><th>类型</th><th>文件</th><th>条数</th><th>说明</th></tr></thead>
+    <tbody>
+      {% for r in imports %}
+      <tr>
+        <td class="nowrap small">{{ r.created_at }}</td>
+        <td class="small">{{ '问卷星答卷' if r.kind == 'wjx' else ('佐证材料' if r.kind == 'evidence' else r.kind) }}</td>
+        <td class="small">{{ r.filename }}</td>
+        <td>{{ r.rows }}</td>
+        <td class="small muted">{{ r.note }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">暂无导入记录</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

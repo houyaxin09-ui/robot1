@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}材料提交成功 · {{ ev.code }}{% endblock %}
+{% block bodyclass %}page-result{% endblock %}
+
+{% block headnav %}
+  <a class="nav-link" href="{{ url_for('public.index') }}">返回入口</a>
+{% endblock %}
+
+{% block content %}
+<section class="result-head">
+  <div class="result-score" style="--level-color: #16a34a">
+    <span class="score-num">✓</span>
+  </div>
+  <div class="result-meta">
+    <p class="eyebrow">佐证材料提交成功</p>
+    <h1>{{ ev.school }}</h1>
+    <p class="code-line">材料编号：<b>{{ ev.code }}</b>
+      <span class="muted small">（请保存，补充材料时可引用）</span></p>
+    <p class="muted small">提交时间：{{ ev.created_at }}{% if ev.contact %}　联系人：{{ ev.contact }}{% endif %}</p>
+  </div>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title"><span class="step-dot">1</span>本次提交清单</h2>
+  <div class="evidence-summary">
+    {% for item in items %}
+    <div class="evidence-summary-row {% if counts.get(item.no) %}has-file{% endif %}">
+      <span class="evidence-no small">{{ item.no }}</span>
+      <span class="flex1">{{ item.title }}</span>
+      <span class="muted small">
+        {% if counts.get(item.no) %}{{ counts.get(item.no) }} 个文件{% else %}未提交{% endif %}
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+  {% if ev.note %}<p class="muted small">补充说明：{{ ev.note }}</p>{% endif %}
+</section>
+
+<div class="cta-row">
+  <a class="btn btn-primary" href="{{ url_for('public.evidence') }}">继续补充材料</a>
+  <a class="btn btn-ghost" href="{{ url_for('public.index') }}">返回入口页</a>
+</div>
+{% endblock %}

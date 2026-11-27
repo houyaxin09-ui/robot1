@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}评估结果 · {{ sub.code }}{% endblock %}
+{% block bodyclass %}page-result{% endblock %}
+
+{% block headnav %}
+  <a class="nav-link" href="{{ url_for('public.index') }}">返回入口</a>
+{% endblock %}
+
+{% block content %}
+<section class="result-head">
+  <div class="result-score" style="--level-color: {{ scores.level.color }}; --deg: {{ ((scores.total or 0) * 3.6)|round(1) }}deg">
+    <span class="score-num">{{ scores.total if scores.total is not none else '—' }}</span>
+    <span class="score-unit">分</span>
+  </div>
+  <div class="result-meta">
+    <p class="eyebrow">{{ role_info.label }} · {{ role_info.paper }}</p>
+    <h1>{{ scores.level.code }} {{ scores.level.name }}</h1>
+    <p class="muted">{{ scores.level.summary }}</p>
+    <p class="code-line">答卷编号：<b>{{ sub.code }}</b>
+      <span class="muted small">（请保存，可随时凭编号查看结果）</span>
+    </p>
+    <p class="muted small">学校：{{ sub.school or '未填写' }}　提交时间：{{ sub.created_at }}</p>
+  </div>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title"><span class="step-dot">1</span>维度得分</h2>
+  <div class="dim-list">
+    {% for d in scores.dimensions %}
+    <div class="dim-row">
+      <div class="dim-head">
+        <span class="dim-name">{{ d.name }}</span>
+        <span class="dim-score">{{ d.score if d.score is not none else '—' }} 分
+          <i class="muted small">权重 {{ (d.weight * 100)|round(0)|int }}%</i>
+        </span>
+      </div>
+      <div class="bar"><span style="width: {{ d.score or 0 }}%; background: {{ d.level.color }}"></span></div>
+      <p class="dim-desc muted small">{{ d.desc }}</p>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="muted small">共 {{ scores.answered }}/{{ scores.items_total }} 道量化题计入评分；{{ scores.scale }}。</p>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title"><span class="step-dot">2</span>大模型诊断分析</h2>
+  <div id="aiBox"
+       data-code="{{ sub.code }}"
+       data-status="{{ sub.ai_status or 'pending' }}"
+       class="ai-box">
+    <div class="ai-body" id="aiBody">
+      {% if sub.ai_analysis %}
+        <div class="ai-text">{{ sub.ai_analysis }}</div>
+      {% else %}
+        <p class="muted">正在生成分析，请稍候…{% if not ai_enabled %}（当前服务器未启用大模型）{% endif %}</p>
+      {% endif %}
+    </div>
+    <div class="ai-actions">
+      <button class="btn btn-ghost" type="button" id="regenBtn">重新生成分析</button>
+      <span class="muted small" id="aiState"></span>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title"><span class="step-dot">3</span>作答明细</h2>
+  <details class="detail-block">
+    <summary>展开查看全部作答（{{ rows|length }} 题）</summary>
+    <table class="table">
+      <thead><tr><th>题号</th><th>题目</th><th>作答</th></tr></thead>
+      <tbody>
+      {% for no, title, answer, section in rows %}
+        <tr>
+          <td class="nowrap">{{ '二' if section == 'maturity' else '一' }}-{{ no }}</td>
+          <td>{{ title }}</td>
+          <td>{{ answer }}{% if section == 'maturity' %} 分{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+</section>
+
+<div class="cta-row">
+  <a class="btn btn-primary" href="{{ url_for('public.index') }}">返回入口页</a>
+  <a class="btn btn-ghost" href="{{ url_for('public.questionnaire', role=sub.role) }}">再填一份</a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var box = document.getElementById('aiBox');
+    var body = document.getElementById('aiBody');
+    var state = document.getElementById('aiState');
+    var code = box.dataset.code;
+    var tries = 0;
+
+    function render(status, text) {
+      box.dataset.status = status;
+      if (text) {
+        body.innerHTML = '<div class="ai-text"></div>';
+        body.querySelector('.ai-text').textContent = text;
+      }
+      state.textContent = status === 'done' ? '分析已生成'
+        : status === 'failed' ? '大模型不可用，已改用规则分析'
+        : status === 'skipped' ? '大模型未启用' : '生成中…';
+    }
+
+    function poll() {
+      if (box.dataset.status === 'done' || box.dataset.status === 'skipped') { return; }
+      if (tries++ > 20) { state.textContent = '生成超时，可点击“重新生成分析”'; return; }
+      fetch('/r/' + code + '/status').then(function (r) { return r.json(); }).then(function (data) {
+        if (data.status && data.status !== 'pending' && data.status !== 'none') {
+          render(data.status, data.text);
+        } else {
+          setTimeout(poll, 4000);
+        }
+      }).catch(function () { setTimeout(poll, 6000); });
+    }
+
+    document.getElementById('regenBtn').addEventListener('click', function () {
+      var btn = this;
+      btn.disabled = true;
+      state.textContent = '正在重新生成…';
+      fetch('/r/' + code + '/analyze', { method: 'POST' }).then(function (r) { return r.json(); })
+        .then(function (data) { render(data.status || 'done', data.text); })
+        .catch(function () { state.textContent = '重新生成失败，请稍后再试'; })
+        .finally(function () { btn.disabled = false; });
+    });
+
+    if (box.dataset.status !== 'done' && box.dataset.status !== 'skipped') { setTimeout(poll, 3000); }
+    else { render(box.dataset.status, null); }
+  })();
+</script>
+{% endblock %}

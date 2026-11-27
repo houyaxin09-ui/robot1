@@ -1,0 +1,285 @@
+# -*- coding: utf-8 -*-
+"""成熟度计算与大模型分析。
+
+评分为可解释的加权模型：
+  单题得分 = (选项值 - 1) / 4 * 100          # 1→0 分，5→100 分
+  维度得分 = 该维度内已作答题目得分的平均值
+  综合得分 = 各维度得分按权重加权平均
+等级判定见 content.LEVELS。
+
+大模型分析通过 OpenAI 兼容接口调用（默认腾讯 tokenhub），无 API Key 或调用失败时，
+自动退化为基于规则的要点式分析，保证离线也能出结果。
+"""
+import json
+import os
+import re
+
+import requests
+
+from content import (
+    DIMENSIONS,
+    LEVELS,
+    ROLES,
+    SCHOOL_WEIGHTS,
+    level_of,
+    likert_questions,
+)
+
+AI_BASE_URL = os.getenv("AI_BASE_URL", "https://tokenhub.tencentmaas.com/v1/chat/completions")
+AI_MODEL = os.getenv("AI_MODEL", "hy4-flash")
+AI_TIMEOUT = float(os.getenv("AI_TIMEOUT", "60"))
+AI_ENABLED = os.getenv("AI_ENABLED", "1") not in ("0", "false", "False", "no")
+
+
+def _to_score(value):
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if v < 1 or v > 5:
+        return None
+    return (v - 1.0) / 4.0 * 100.0
+
+
+def score_submission(role, answers):
+    """answers: {题目序号(str 或 int): 选项值}，仅 Likert 题参与评分。"""
+    norm = {str(k): v for k, v in (answers or {}).items()}
+    likerts = likert_questions(role)
+    dims_cfg = DIMENSIONS.get(role, [])
+
+    per_item = {}
+    for idx, q in enumerate(likerts, start=1):
+        value = norm.get(str(q["no"]))
+        if isinstance(value, list):
+            value = value[0] if value else None
+        per_item[idx] = _to_score(value)
+
+    dims = []
+    weighted_sum, weight_sum = 0.0, 0.0
+    answered_total = 0
+    for cfg in dims_cfg:
+        values = [per_item.get(i) for i in cfg["items"]]
+        values = [v for v in values if v is not None]
+        answered_total += len(values)
+        if values:
+            dim_score = sum(values) / len(values)
+            weighted_sum += dim_score * cfg["weight"]
+            weight_sum += cfg["weight"]
+        else:
+            dim_score = None
+        dims.append({
+            "name": cfg["name"],
+            "desc": cfg["desc"],
+            "weight": cfg["weight"],
+            "score": None if dim_score is None else round(dim_score, 1),
+            "answered": len(values),
+            "items": len(cfg["items"]),
+            "level": level_of(dim_score) if dim_score is not None else level_of(None),
+        })
+
+    total = round(weighted_sum / weight_sum, 1) if weight_sum else None
+    return {
+        "role": role,
+        "dimensions": dims,
+        "total": total,
+        "level": level_of(total),
+        "answered": answered_total,
+        "items_total": len(likerts),
+        "scale": "1-5 五级量表，折算为 0-100 分",
+    }
+
+
+def _answers_with_titles(role, answers):
+    from content import QUESTIONNAIRES
+
+    norm = {str(k): v for k, v in (answers or {}).items()}
+    rows = []
+    for q in QUESTIONNAIRES[role]["questions"]:
+        raw = norm.get(str(q["no"]))
+        if raw in (None, "", []):
+            continue
+        if isinstance(raw, list):
+            text = "、".join(str(x) for x in raw)
+        elif q["type"] == "likert":
+            text = f"{raw} 分"
+        else:
+            text = str(raw)
+        rows.append({"no": q["no"], "section": q["section"], "type": q["type"],
+                     "title": q["title"], "answer": text, "raw": raw})
+    return rows
+
+
+def _profile_lines(role, answers):
+    """把基本情况整理成简短画像，供大模型参考。"""
+    rows = _answers_with_titles(role, answers)
+    basics = [r for r in rows if r["section"] == "basic" and r["type"] != "likert"]
+    return "；".join(f"{r['title'].rstrip('：:？?')}：{r['answer']}" for r in basics)
+
+
+def fallback_analysis(role, scores, meta=None):
+    """无大模型时基于规则的要点式分析。"""
+    meta = meta or {}
+    role_label = ROLES.get(role, {}).get("label", "填答者")
+    dims = scores["dimensions"]
+    scored = [d for d in dims if d["score"] is not None]
+    if not scored:
+        return "本次提交没有可计分的量化题，暂时无法给出要点分析。"
+
+    ranked = sorted(scored, key=lambda d: d["score"], reverse=True)
+    best, worst = ranked[0], ranked[-1]
+    level = scores["level"]
+    lines = []
+    lines.append(f"一、总体判断：{role_label}综合得分 {scores['total']} 分，处于 {level['code']} {level['name']}。{level['summary']}")
+    lines.append("二、维度表现：" + "；".join(
+        f"{d['name']} {d['score']} 分（{d['level']['code']}）" for d in scored))
+    lines.append(f"三、主要优势：{best['name']}相对领先（{best['score']} 分）。{best['desc']}")
+    lines.append(f"四、主要短板：{worst['name']}相对薄弱（{worst['score']} 分）。{worst['desc']}")
+    weak = [d for d in scored if d["score"] < 60]
+    if weak:
+        lines.append("五、改进建议：")
+        for d in weak:
+            lines.append(f"　· {d['name']}：先补齐该维度的基础制度与常态化动作，再谈模式创新；建议 1 个月内形成问题清单与责任人。")
+    else:
+        lines.append("五、改进建议：各维度均在及格线以上，建议挑选 1-2 个维度做深，形成可复制的校本经验。")
+    if meta.get("school"):
+        lines.append(f"（说明：以上为规则生成结果，学校：{meta['school']}；如需更具体的诊断，可在后台点击“生成 AI 分析”。）")
+    return "\n".join(lines)
+
+
+SYSTEM_PROMPT = (
+    "你是中小学教学数字化转型成熟度评估领域的资深研究者。"
+    "请依据给定的问卷结构化得分与填答者基本情况，输出中文诊断分析。"
+    "要求：1) 必须引用具体维度分数，不得编造数据；2) 语气专业、具体、可执行；"
+    "3) 不要输出 Markdown 表格；4) 使用“一、二、三”式小标题；"
+    "5) 总字数 400-650 字；6) 结尾给出 3-4 条可落地的改进动作，注明责任主体。"
+)
+
+
+def _call_llm(messages, timeout=None):
+    api_key = os.getenv("AI_API_KEY")
+    if not api_key:
+        raise RuntimeError("未配置 AI_API_KEY")
+    resp = requests.post(
+        AI_BASE_URL,
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={"model": AI_MODEL, "messages": messages, "stream": False,
+              "temperature": float(os.getenv("AI_TEMPERATURE", "0.4"))},
+        timeout=timeout or AI_TIMEOUT,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    return data["choices"][0]["message"]["content"].strip()
+
+
+def _clean(text):
+    return re.sub(r"^```[a-zA-Z]*\n|\n```$", "", (text or "").strip())
+
+
+def analyze_submission(role, answers, scores, meta=None):
+    """返回 (分析文本, 状态, 模型名)。状态：done / failed / skipped。"""
+    meta = meta or {}
+    if not AI_ENABLED:
+        return fallback_analysis(role, scores, meta), "skipped", None
+    try:
+        role_label = ROLES.get(role, {}).get("label", role)
+        dims = "；".join(
+            f"{d['name']}（权重{d['weight']}）：{d['score']} 分"
+            for d in scores["dimensions"] if d["score"] is not None)
+        prompt = (
+            f"评估对象身份：{role_label}\n"
+            f"学校：{meta.get('school') or '未填写'}\n"
+            f"基本情况：{_profile_lines(role, answers) or '未填写'}\n"
+            f"量化题作答：{scores['answered']}/{scores['items_total']} 题，五级量表折算为百分制。\n"
+            f"维度得分：{dims}\n"
+            f"综合得分：{scores['total']} 分，等级：{scores['level']['code']} {scores['level']['name']}。\n"
+            "请输出：一、总体判断；二、维度表现解读；三、主要优势；四、关键短板及可能成因；五、改进建议（分学校与个人层面）。"
+        )
+        text = _call_llm([
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ])
+        if not text:
+            raise RuntimeError("模型返回为空")
+        return _clean(text), "done", AI_MODEL
+    except Exception as exc:  # 网络、额度、超时都退化为规则分析
+        print("AI 分析失败：", exc)
+        return fallback_analysis(role, scores, meta), "failed", AI_MODEL
+
+
+def analyze_school(school, role_rows, meta=None):
+    """校级汇总分析。role_rows: {role: {"avg":..,"n":..}}, total: 加权总分。"""
+    meta = meta or {}
+    if not AI_ENABLED:
+        return None, "skipped"
+    try:
+        detail = "；".join(
+            f"{ROLES.get(r, {}).get('label', r)}：平均 {v['avg']:.1f} 分（{v['n']} 份样本）"
+            for r, v in role_rows.items() if v.get("avg") is not None)
+        prompt = (
+            f"学校：{school}\n"
+            f"校级加权综合得分：{meta.get('total')} 分，等级：{meta.get('level_code')} {meta.get('level_name')}\n"
+            f"分角色得分：{detail or '暂无数据'}\n"
+            f"佐证材料是否提交：{'已提交' if meta.get('evidence') else '未提交'}\n"
+            "请输出校级诊断：一、总体成熟度判断；二、三类主体感知差异及可能原因；"
+            "三、学校层面最需要补的 3 件事；四、下一阶段推进路线（近一学期）。"
+        )
+        text = _call_llm([
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ])
+        return _clean(text), "done"
+    except Exception as exc:
+        print("校级 AI 分析失败：", exc)
+        return None, "failed"
+
+
+def analyze_evidence(school, items, file_names, note=""):
+    """佐证材料完整性分析。items: {no: 标题} 已有文件的清单号集合。"""
+    if not AI_ENABLED:
+        return None, "skipped"
+    try:
+        have = "、".join(str(i) for i in sorted(items)) or "无"
+        missing = "、".join(str(i) for i in range(1, 11) if i not in items) or "无"
+        prompt = (
+            f"学校：{school}\n学校自述：{note or '无'}\n"
+            f"已提交材料的清单编号：{have}\n缺失的清单编号：{missing}\n"
+            f"已上传文件名：{'；'.join(file_names[:20]) or '无'}\n"
+            "请输出：一、材料完整性判断；二、与数字化转型成熟度各维度（规划治理、组织保障、"
+            "基础设施、资源建设、数据治理）的对应关系；三、建议补充的材料及优先级。"
+        )
+        text = _call_llm([
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ])
+        return _clean(text), "done"
+    except Exception as exc:
+        print("佐证材料 AI 分析失败：", exc)
+        return None, "failed"
+
+
+def test_connection():
+    """供管理端自检：返回 (ok, message)。"""
+    try:
+        text = _call_llm([
+            {"role": "system", "content": "你是连通性测试助手。"},
+            {"role": "user", "content": "请只回复：连接正常"},
+        ], timeout=20)
+        return True, text[:100]
+    except Exception as exc:
+        return False, str(exc)
+
+
+def parse_scores(scores_json):
+    if not scores_json:
+        return None
+    try:
+        return json.loads(scores_json)
+    except (TypeError, ValueError):
+        return None
+
+
+__all__ = [
+    "score_submission", "analyze_submission", "analyze_school", "analyze_evidence",
+    "fallback_analysis", "parse_scores", "test_connection", "AI_ENABLED", "AI_MODEL",
+    "LEVELS", "SCHOOL_WEIGHTS",
+]

@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}佐证材料提交 · 学校教务处／数字化负责人{% endblock %}
+{% block bodyclass %}page-form{% endblock %}
+
+{% block headnav %}
+  <a class="nav-link" href="{{ url_for('public.index') }}">返回入口</a>
+{% endblock %}
+
+{% block content %}
+<header class="form-head" style="--accent: #f97316">
+  <p class="eyebrow">佐证材料提交说明</p>
+  <h1>中小学教学数字化转型相关佐证材料提交</h1>
+  <p class="greeting">
+    尊敬的学校领导、负责老师：您好！我们是陕西师范大学教育学部信息技术课程与教学研究中心。
+    为评估贵校教学数字化转型成熟度水平，特邀请贵校在测评平台上提交佐证材料，建议由分管校领导统筹，
+    教务处或信息中心（电教馆）负责整理与上传。填报时请确保材料真实客观；方案制度类请提供正式发布稿或盖章件，
+    台账名单等请保证数据清晰完整。课题组郑重承诺，所有提交材料仅用于本次教育科学研究并严格保密。
+  </p>
+</header>
+
+<form method="post" enctype="multipart/form-data" id="evidenceForm">
+  <section class="panel">
+    <h2 class="panel-title"><span class="step-dot">0</span>学校信息</h2>
+    <div class="grid-2">
+      <label class="field">
+        <span class="field-label">学校名称 <b class="req">*</b></span>
+        <input type="text" name="school" value="{{ form.school or '' }}" required placeholder="例如：XX市第X中学">
+      </label>
+      <label class="field">
+        <span class="field-label">所在地区（选填）</span>
+        <input type="text" name="district" value="{{ form.district or '' }}" placeholder="例如：陕西省西安市雁塔区">
+      </label>
+      <label class="field">
+        <span class="field-label">联系人及联系方式（选填）</span>
+        <input type="text" name="contact" value="{{ form.contact or '' }}" placeholder="姓名 手机号／微信号">
+      </label>
+    </div>
+    <label class="field">
+      <span class="field-label">补充说明（选填）</span>
+      <textarea name="note" rows="3" placeholder="例如：部分材料涉密，已做脱敏处理；第 8 项材料尚在整理中……">{{ form.note or '' }}</textarea>
+    </label>
+  </section>
+
+  <section class="panel">
+    <h2 class="panel-title"><span class="step-dot">1</span>按清单上传材料</h2>
+    <p class="muted small">
+      支持 {{ accept.keys()|join('、') }}，单个文件不超过 {{ limit_mb }}MB，可一次选择多个文件。
+      材料可分批提交，未备齐的项目可留空，后续再次提交即可（同一学校多次提交都会保留）。
+    </p>
+
+    <ol class="evidence-list">
+      {% for item in items %}
+      <li class="evidence-item">
+        <div class="evidence-head">
+          <span class="evidence-no">{{ item.no }}</span>
+          <div>
+            <h3>{{ item.title }}</h3>
+            <p class="evidence-req">{{ item.require }}</p>
+            {% if item.tip %}<p class="muted small">{{ item.tip }}</p>{% endif %}
+          </div>
+        </div>
+        <div class="evidence-upload">
+          <input type="file" name="item{{ item.no }}" multiple
+                 accept=".doc,.docx,.pdf,.jpg,.jpeg,.png,.zip">
+          <span class="file-hint muted small" data-for="item{{ item.no }}">未选择文件</span>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  <div class="submit-bar">
+    <span class="muted small">提交后系统会生成本次材料编号，可用于查询与补充提交。</span>
+    <button class="btn btn-primary btn-lg" type="submit">提交佐证材料</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    document.querySelectorAll('input[type=file]').forEach(function (input) {
+      input.addEventListener('change', function () {
+        var hint = document.querySelector('.file-hint[data-for="' + input.name + '"]');
+        if (!hint) { return; }
+        if (!input.files.length) { hint.textContent = '未选择文件'; return; }
+        hint.textContent = Array.prototype.map.call(input.files, function (f) {
+          return f.name + '（' + (f.size / 1024 / 1024).toFixed(1) + 'MB）';
+        }).join('；');
+      });
+    });
+
+    document.getElementById('evidenceForm').addEventListener('submit', function (ev) {
+      var school = this.querySelector('input[name="school"]');
+      if (!school.value.trim()) {
+        ev.preventDefault(); school.focus(); alert('请填写学校名称'); return;
+      }
+      var any = Array.prototype.some.call(this.querySelectorAll('input[type=file]'), function (i) {
+        return i.files.length > 0;
+      });
+      if (!any) { ev.preventDefault(); alert('请至少上传一份材料'); }
+    });
+  })();
+</script>
+{% endblock %}

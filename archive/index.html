@@ -10,16 +10,18 @@
     <div id="home">
         <h1>智能交互评估系统</h1>
         <p id="roleText"></p>
-        {% if user_role == "manager" %}
-            <button onclick="openBankPage()">题库管理（新增/编辑/删除）</button>
-        {% endif %}
-        {% if user_role == "teacher" %}
-            <button onclick="openRecordPage()">查看答卷记录</button>
-        {% endif %}
-        {% if user_role == "student" %}
-            <button onclick="openMyRecordPage()">我的答题记录（查看评语）</button>
-            <button onclick="loadQuestions()">开始答题</button>
-        {% endif %}
+       {% if user_role == "admin" %}
+    <button onclick="openBankPage()">题库管理（新增/编辑/删除）</button>
+{% endif %}
+       {% if user_role in ["teacher", "education_manager", "student"] %}
+    <button onclick="loadQuestions()">填写正式问卷</button>
+    <button onclick="openMyRecordPage()">我的答卷与评估结果</button>
+{% endif %}
+
+{% if user_role == "school_admin" %}
+    <button onclick="openEvidencePage()">提交学校佐证材料</button>
+    <button onclick="openEvidenceRecordPage()">查看材料提交记录</button>
+{% endif %}
 
         <br>
         <button onclick="toggleDarkMode()">切换暗色模式</button>

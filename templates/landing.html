@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}中小学教学数字化转型成熟度评估系统{% endblock %}
+{% block bodyclass %}page-landing{% endblock %}
+
+{% block headnav %}
+  <a class="nav-link" href="{{ url_for('admin.login') }}">管理端</a>
+{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">教学数字化转型成熟度评估</p>
+  <h1>请选择您的身份进入</h1>
+  <p class="hero-sub">
+    本系统设四种身份：中小学教师、教学管理者、学生、学校教务处（或数字化负责人）。
+    教师、教学管理者、学生分别填写对应问卷；学校教务处或数字化负责人提交佐证材料。
+  </p>
+  <div class="hero-stats">
+    <span><strong>{{ total_submissions }}</strong> 份答卷</span>
+    <span><strong>{{ total_evidence }}</strong> 份学校材料</span>
+    <span>四种身份 · 两份通道</span>
+  </div>
+</section>
+
+<section class="role-grid">
+  {% for role in roles %}
+  <article class="role-card" style="--accent: {{ role.accent }}">
+    <div class="role-top">
+      <span class="role-icon">{{ role.icon }}</span>
+      <div>
+        <h2>{{ role.label }}</h2>
+        <p class="role-paper">{{ role.paper }}</p>
+      </div>
+      <span class="role-count">{{ role_counts.get(role.key, 0) }} 份</span>
+    </div>
+    <p class="role-intro">{{ role.intro }}</p>
+
+    <div class="role-actions">
+      {% if role.kind == 'questionnaire' %}
+        <a class="btn btn-primary" href="{{ url_for('public.questionnaire', role=role.key) }}">在线填写问卷</a>
+      {% else %}
+        <a class="btn btn-primary" href="{{ url_for('public.evidence') }}">在线提交佐证材料</a>
+      {% endif %}
+
+      {% set ext_key = 'wjx_' ~ role.key if role.kind == 'questionnaire' else 'evidence_collect' %}
+      {% set ext = links.get(ext_key) %}
+      {% if ext and ext.url %}
+        <a class="btn btn-ghost" href="{{ ext.url }}" target="_blank" rel="noopener">
+          {{ '问卷星填写' if role.kind == 'questionnaire' else '小程序／文档提交' }}
+        </a>
+      {% else %}
+        <span class="btn btn-disabled" title="管理员尚未配置外部收集链接">外部通道未配置</span>
+      {% endif %}
+    </div>
+
+    {% if role.kind == 'questionnaire' %}
+      <p class="role-foot">在线填写后可直接查看成熟度得分与大模型诊断。</p>
+    {% else %}
+      <p class="role-foot">支持 Word、PDF、图片，按 10 项清单上传即可。</p>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+
+<section class="panel split">
+  <div>
+    <h3>查回我的结果</h3>
+    <p class="muted">提交成功后系统会给出 8 位答卷编号，输入编号可再次查看结果与诊断。</p>
+    <form class="lookup" method="get" onsubmit="return goLookup(event)">
+      <input id="lookupCode" type="text" placeholder="例如 AB3D7K9M" maxlength="12" autocomplete="off">
+      <button class="btn btn-primary" type="submit">查看</button>
+    </form>
+  </div>
+  <div>
+    <h3>两种收集通道</h3>
+    <ul class="plain-list">
+      <li><strong>通道一 · 在线问卷</strong>：本系统内置四类问卷与佐证材料上传，提交即可出分，并可调用大模型生成诊断分析。</li>
+      <li><strong>通道二 · 问卷星／微信小程序</strong>：直接使用问卷星与文档收集小程序，管理端把导出的答卷与材料导入本系统统一归集、统一导出。</li>
+    </ul>
+    <p class="muted small">两种通道数据在管理端合并统计，可按学校汇总成熟度。</p>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function goLookup(ev) {
+    ev.preventDefault();
+    var code = (document.getElementById('lookupCode').value || '').trim().toUpperCase();
+    if (!code) { alert('请输入答卷编号'); return false; }
+    window.location.href = '/r/' + encodeURIComponent(code);
+    return false;
+  }
+</script>
+{% endblock %}

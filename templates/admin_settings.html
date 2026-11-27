@@ -1,0 +1,96 @@
+{% extends "admin_base.html" %}
+{% block title %}门户与链接配置{% endblock %}
+{% block admin %}
+<h1 class="page-title">门户与链接配置</h1>
+
+<section class="panel">
+  <h2 class="panel-title">本系统在线入口（可直接复制或生成二维码分发）</h2>
+  <table class="table">
+    <thead><tr><th>身份</th><th>在线链接</th><th></th></tr></thead>
+    <tbody>
+      {% for key in ['teacher', 'education_manager', 'student'] %}
+      <tr>
+        <td>{{ roles[key].label }}</td>
+        <td class="small"><code>{{ base_url }}/q/{{ key }}</code></td>
+        <td><button class="btn btn-ghost btn-sm copy-btn" data-copy="{{ base_url }}/q/{{ key }}">复制</button></td>
+      </tr>
+      {% endfor %}
+      <tr>
+        <td>{{ roles['school_admin'].label }}</td>
+        <td class="small"><code>{{ base_url }}/evidence</code></td>
+        <td><button class="btn btn-ghost btn-sm copy-btn" data-copy="{{ base_url }}/evidence">复制</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="muted small">入口页 {{ base_url }}/ 会同时展示四种身份与两个通道，适合直接发到微信群。</p>
+</section>
+
+<form method="post">
+<section class="panel">
+  <h2 class="panel-title">外部通道（问卷星 / 微信小程序 / 文档收集）</h2>
+  <p class="muted small">
+    填入后，入口页对应身份卡片会出现“问卷星填写”或“小程序／文档提交”按钮。
+    留空则显示“外部通道未配置”。问卷星答卷导出后，可在“导入答卷/材料”里归集。
+  </p>
+  {% for key, link in links.items() %}
+  <div class="link-row">
+    <input type="hidden" name="key" value="{{ key }}">
+    <label class="field">
+      <span class="field-label">{{ link.label }}</span>
+      <input type="text" name="url_{{ key }}" value="{{ link.url or '' }}" placeholder="https:// 或小程序路径">
+    </label>
+    <label class="field">
+      <span class="field-label">显示名称</span>
+      <input type="text" name="label_{{ key }}" value="{{ link.label }}">
+    </label>
+    <label class="field">
+      <span class="field-label">备注</span>
+      <input type="text" name="note_{{ key }}" value="{{ link.note or '' }}">
+    </label>
+  </div>
+  {% endfor %}
+  <button class="btn btn-primary" type="submit">保存配置</button>
+</section>
+</form>
+
+<section class="panel">
+  <h2 class="panel-title">大模型状态</h2>
+  <p class="muted small">
+    当前：{{ ('已启用，模型 ' ~ ai_model) if ai_enabled else '未启用（AI_ENABLED=0 或缺少 AI_API_KEY）' }}。
+    相关环境变量：AI_API_KEY、AI_BASE_URL、AI_MODEL、AI_TIMEOUT、AI_ENABLED。
+  </p>
+  <button class="btn btn-ghost btn-sm" id="testAi">测试连接</button>
+  <span class="muted small" id="testAiResult"></span>
+</section>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script>
+  (function () {
+    document.querySelectorAll('.copy-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var text = btn.dataset.copy;
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(text).then(function () { btn.textContent = '已复制'; });
+        } else {
+          var ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select();
+          document.execCommand('copy'); document.body.removeChild(ta);
+          btn.textContent = '已复制';
+        }
+        setTimeout(function () { btn.textContent = '复制'; }, 1500);
+      });
+    });
+
+    var test = document.getElementById('testAi');
+    test.addEventListener('click', function () {
+      var out = document.getElementById('testAiResult');
+      out.textContent = '测试中…';
+      fetch('/admin/settings/test-ai', { method: 'POST' }).then(function (r) { return r.json(); })
+        .then(function (d) { out.textContent = (d.ok ? '✅ ' : '❌ ') + d.message; })
+        .catch(function () { out.textContent = '❌ 请求失败'; });
+    });
+  })();
+</script>
+{% endblock %}

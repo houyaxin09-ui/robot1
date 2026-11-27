@@ -1,0 +1,109 @@
+{% extends "admin_base.html" %}
+{% block title %}总览看板{% endblock %}
+{% block admin %}
+<h1 class="page-title">总览看板</h1>
+
+<div class="kpi-grid">
+  <div class="kpi"><span class="kpi-num">{{ stats.total_submissions }}</span><span class="kpi-label">答卷总数</span></div>
+  <div class="kpi"><span class="kpi-num">{{ stats.total_evidence }}</span><span class="kpi-label">学校材料批次数</span></div>
+  <div class="kpi"><span class="kpi-num">{{ stats.total_files }}</span><span class="kpi-label">材料文件数</span></div>
+  <div class="kpi"><span class="kpi-num">{{ stats.schools }}</span><span class="kpi-label">覆盖学校数</span></div>
+  <div class="kpi {% if stats.ai_pending %}warn{% endif %}"><span class="kpi-num">{{ stats.ai_pending }}</span><span class="kpi-label">待生成AI分析</span></div>
+</div>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2 class="panel-title">分身份统计</h2>
+    <div class="btn-row">
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.export_answers_xlsx') }}">导出全部答卷 Excel</a>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.export_all') }}">打包下载（答卷+材料）</a>
+    </div>
+  </div>
+  <table class="table">
+    <thead><tr><th>身份</th><th>样本数</th><th>平均综合得分</th><th>说明</th></tr></thead>
+    <tbody>
+      {% for key, info in stats.by_role.items() %}
+      <tr>
+        <td>{{ roles.get(key, {}).get('label', key) }}</td>
+        <td>{{ info.count }}</td>
+        <td>{{ info.avg|round(1) if info.avg is not none else '—' }}</td>
+        <td class="muted small">{{ roles.get(key, {}).get('paper', '') }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="muted">暂无答卷数据</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>成熟度等级分布</h3>
+  <div class="level-bars">
+    {% for lv in LEVELS %}
+    {% set n = stats.by_level.get(lv.code, 0) %}
+    <div class="level-row">
+      <span class="level-tag" style="background: {{ lv.color }}">{{ lv.code }} {{ lv.name }}</span>
+      <div class="bar"><span style="width: {{ (n / (stats.total_submissions or 1) * 100)|round(1) }}%; background: {{ lv.color }}"></span></div>
+      <span class="muted small">{{ n }} 份</span>
+    </div>
+    {% endfor %}
+  </div>
+
+  <h3>收集渠道</h3>
+  <p class="muted small">
+    {% for ch, n in stats.by_channel.items() %}
+      {{ '本系统在线填写' if ch == 'online' else ('问卷星' if ch == 'wenjuanxing' else ch) }}：{{ n }} 份{% if not loop.last %}　|　{% endif %}
+    {% else %}
+      暂无数据
+    {% endfor %}
+  </p>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title">校级汇总（前 12 所）</h2>
+  <p class="muted small">加权规则：教师 35%、教学管理者 35%、学生 30%；某身份无样本时按其余权重重新归一。</p>
+  <table class="table">
+    <thead>
+      <tr><th>学校</th><th>教师</th><th>管理者</th><th>学生</th><th>加权总分</th><th>等级</th><th>佐证</th></tr>
+    </thead>
+    <tbody>
+      {% for s in summary %}
+      <tr>
+        <td>{{ s.school }}</td>
+        {% for r in ['teacher', 'education_manager', 'student'] %}
+        <td>{{ s.roles.get(r, {}).get('avg')|round(1) if s.roles.get(r, {}).get('avg') is not none else '—' }}</td>
+        {% endfor %}
+        <td><b>{{ s.total|round(1) if s.total is not none else '—' }}</b></td>
+        <td><span class="level-tag" style="background: {{ s.level.color }}">{{ s.level.code }}</span></td>
+        <td>{{ '已提交' if s.evidence else '未提交' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">暂无可用学校数据（需填写学校名称）</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="btn-row"><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.schools') }}">查看全部学校与诊断</a></p>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title">最新提交</h2>
+  <table class="table">
+    <thead><tr><th>编号</th><th>身份</th><th>学校</th><th>得分</th><th>等级</th><th>渠道</th><th>时间</th></tr></thead>
+    <tbody>
+      {% for r in stats.recent %}
+      <tr>
+        <td><a href="{{ url_for('admin.submission_detail', submission_id=r.id) }}">{{ r.code }}</a></td>
+        <td>{{ roles.get(r.role, {}).get('short', r.role) }}</td>
+        <td>{{ r.school or '未填写' }}</td>
+        <td>{{ r.total if r.total is not none else '—' }}</td>
+        <td>{{ r.level_code or '—' }}</td>
+        <td>{{ '在线' if r.channel == 'online' else ('问卷星' if r.channel == 'wenjuanxing' else r.channel) }}</td>
+        <td class="nowrap small">{{ r.created_at }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">暂无提交</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<p class="muted small">大模型分析：{{ ('已启用，模型 ' ~ ai_model) if ai_enabled else '未启用（AI_ENABLED=0 或缺少 AI_API_KEY），将使用规则分析' }}</p>
+{% endblock %}

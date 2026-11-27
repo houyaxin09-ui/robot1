@@ -1,0 +1,29 @@
+{% extends "admin_base.html" %}
+{% block title %}佐证材料{% endblock %}
+{% block admin %}
+<h1 class="page-title">佐证材料提交记录</h1>
+<p class="muted small">学校可按清单分批提交；同一学校多次提交会分别保留，便于追踪补充过程。</p>
+<p class="btn-row">
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.export_all') }}">打包下载全部（答卷+材料）</a>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.import_page') }}">批量导入材料</a>
+</p>
+
+<table class="table">
+  <thead><tr><th>编号</th><th>学校</th><th>地区</th><th>联系人</th><th>文件数</th><th>提交时间</th><th></th></tr></thead>
+  <tbody>
+    {% for s in sets %}
+    <tr>
+      <td class="nowrap">{{ s.code }}</td>
+      <td>{{ s.school }}</td>
+      <td class="small">{{ s.district or '' }}</td>
+      <td class="small">{{ s.contact or '' }}</td>
+      <td>{{ s.file_count }}</td>
+      <td class="nowrap small">{{ s.created_at }}</td>
+      <td><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.evidence_detail', set_id=s.id) }}">查看</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">暂无材料提交</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

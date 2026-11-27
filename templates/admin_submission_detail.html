@@ -1,0 +1,76 @@
+{% extends "admin_base.html" %}
+{% block title %}答卷 {{ sub.code }}{% endblock %}
+{% block admin %}
+<h1 class="page-title">答卷详情 · {{ sub.code }}</h1>
+<p class="muted small">
+  {{ role_info.label }}｜{{ sub.school or '未填写学校' }}{% if sub.district %}（{{ sub.district }}）{% endif %}｜
+  提交于 {{ sub.created_at }}｜渠道：{{ '本系统在线填写' if sub.channel == 'online' else ('问卷星导入' if sub.channel == 'wenjuanxing' else sub.channel) }}
+</p>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2 class="panel-title">成熟度得分</h2>
+    <div class="result-chip" style="background: {{ scores.level.color }}">
+      {{ scores.total if scores.total is not none else '—' }} 分 · {{ scores.level.code }} {{ scores.level.name }}
+    </div>
+  </div>
+  <table class="table">
+    <thead><tr><th>维度</th><th>权重</th><th>得分</th><th>作答</th><th>说明</th></tr></thead>
+    <tbody>
+      {% for d in scores.dimensions %}
+      <tr>
+        <td>{{ d.name }}</td>
+        <td>{{ (d.weight * 100)|round(0)|int }}%</td>
+        <td>{{ d.score if d.score is not none else '—' }}</td>
+        <td>{{ d.answered }}/{{ d.items }}</td>
+        <td class="small muted">{{ d.desc }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2 class="panel-title">大模型诊断分析</h2>
+    <button class="btn btn-ghost btn-sm" id="genBtn" data-id="{{ sub.id }}">生成 / 重新生成</button>
+  </div>
+  <div class="ai-text" id="aiText">{{ sub.ai_analysis or '尚未生成分析。' }}</div>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title">作答明细</h2>
+  <table class="table">
+    <thead><tr><th>题号</th><th>题目</th><th>作答</th></tr></thead>
+    <tbody>
+      {% for no, title, answer, section in rows %}
+      <tr>
+        <td class="nowrap">{{ '二' if section == 'maturity' else '一' }}-{{ no }}</td>
+        <td>{{ title }}</td>
+        <td>{{ answer }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<p><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.submissions') }}">返回列表</a></p>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script>
+  (function () {
+    var btn = document.getElementById('genBtn');
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      document.getElementById('aiText').textContent = '正在生成，请稍候（可能需要 10-40 秒）…';
+      fetch('/admin/submissions/' + btn.dataset.id + '/analyze', { method: 'POST' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { document.getElementById('aiText').textContent = d.text || '生成失败'; })
+        .catch(function () { document.getElementById('aiText').textContent = '生成失败，请检查网络或 AI 配置'; })
+        .finally(function () { btn.disabled = false; });
+    });
+  })();
+</script>
+{% endblock %}

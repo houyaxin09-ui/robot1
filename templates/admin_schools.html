@@ -1,0 +1,45 @@
+{% extends "admin_base.html" %}
+{% block title %}校级汇总{% endblock %}
+{% block admin %}
+<h1 class="page-title">校级汇总与诊断</h1>
+<p class="muted small">
+  加权规则：教师 {{ (school_weights['teacher'] * 100)|round(0)|int }}%、教学管理者 {{ (school_weights['education_manager'] * 100)|round(0)|int }}%、
+  学生 {{ (school_weights['student'] * 100)|round(0)|int }}%；某身份无样本时按其余权重重新归一。材料列表示该校是否提交过佐证材料。
+</p>
+
+{% if analysis_text %}
+<section class="panel">
+  <h2 class="panel-title">{{ target.school }} · 校级诊断</h2>
+  <div class="ai-text">{{ analysis_text }}</div>
+</section>
+{% endif %}
+
+<table class="table">
+  <thead>
+    <tr><th>学校</th><th>教师</th><th>管理者</th><th>学生</th><th>加权总分</th><th>等级</th><th>材料</th><th>操作</th></tr>
+  </thead>
+  <tbody>
+    {% for s in summary %}
+    <tr>
+      <td>{{ s.school }}</td>
+      {% for r in ['teacher', 'education_manager', 'student'] %}
+        {% set info = s.roles.get(r) %}
+        <td>{{ info.avg|round(1) if info and info.avg is not none else '—' }}
+          {% if info %}<span class="muted small">({{ info.n }})</span>{% endif %}</td>
+      {% endfor %}
+      <td><b>{{ s.total|round(1) if s.total is not none else '—' }}</b></td>
+      <td><span class="level-tag" style="background: {{ s.level.color }}">{{ s.level.code }} {{ s.level.name }}</span></td>
+      <td>{{ '已提交' if s.evidence else '未提交' }}</td>
+      <td>
+        <form method="post" action="{{ url_for('admin.school_analyze') }}" class="inline-form">
+          <input type="hidden" name="school" value="{{ s.school }}">
+          <button class="btn btn-ghost btn-sm" type="submit">生成诊断</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">暂无数据：需要答卷填写学校名称后才会出现在这里</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

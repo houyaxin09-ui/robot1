@@ -12,3 +12,5 @@ venv/
 private_exports/
 instance/
 static/upload/
+_tmp_*
+_shot_*

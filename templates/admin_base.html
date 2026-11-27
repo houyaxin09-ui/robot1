@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block headnav %}
+  <a class="nav-link" href="{{ url_for('public.index') }}">前台首页</a>
+  {% if session.get('admin') %}<a class="nav-link" href="{{ url_for('admin.logout') }}">退出</a>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="admin-shell">
+  <aside class="admin-nav">
+    {% set ep = request.endpoint %}
+    <a class="{% if ep == 'admin.dashboard' %}active{% endif %}" href="{{ url_for('admin.dashboard') }}">总览看板</a>
+    <a class="{% if ep in ('admin.submissions', 'admin.submission_detail') %}active{% endif %}" href="{{ url_for('admin.submissions') }}">答卷明细</a>
+    <a class="{% if ep in ('admin.evidence_list', 'admin.evidence_detail') %}active{% endif %}" href="{{ url_for('admin.evidence_list') }}">佐证材料</a>
+    <a class="{% if ep == 'admin.schools' %}active{% endif %}" href="{{ url_for('admin.schools') }}">校级汇总</a>
+    <a class="{% if ep == 'admin.import_page' %}active{% endif %}" href="{{ url_for('admin.import_page') }}">导入答卷/材料</a>
+    <a class="{% if ep == 'admin.settings' %}active{% endif %}" href="{{ url_for('admin.settings') }}">门户与链接配置</a>
+  </aside>
+  <section class="admin-main">
+    {% block admin %}{% endblock %}
+  </section>
+</div>
+{% endblock %}
