@@ -16,8 +16,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import analysis
+import qbank
 import store
-from content import QUESTIONNAIRES, level_of
+from content import QUESTIONNAIRES
 
 LIKERT_POOL = [
     [5, 5, 4, 5, 4, 5, 5, 4, 5, 4],
@@ -29,13 +30,13 @@ LIKERT_POOL = [
 
 def make_answers(role, profile):
     answers = {}
-    for q in QUESTIONNAIRES[role]["questions"]:
+    for q in qbank.questions_for(role):
         if q["type"] == "multi":
-            answers[str(q["no"])] = random.sample(q["options"], k=min(2, len(q["options"])))
+            answers[str(q["id"])] = random.sample(q["options"], k=min(2, len(q["options"])))
         elif q["type"] == "likert":
-            answers[str(q["no"])] = profile.pop(0) if profile else random.randint(3, 5)
+            answers[str(q["id"])] = profile.pop(0) if profile else random.randint(3, 5)
         else:
-            answers[str(q["no"])] = random.choice(q["options"])
+            answers[str(q["id"])] = random.choice(q["options"])
     return answers
 
 
@@ -47,6 +48,7 @@ def main():
 
     store.init_db()
     store.ensure_default_accounts()
+    qbank.ensure_seed()
     schools = [s.strip() for s in args.schools.split(",") if s.strip()]
     accounts = {role: store.get_account_by_username(username)
                 for role, username in (("teacher", "teacher"),
