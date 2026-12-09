@@ -35,8 +35,12 @@ def make_answers(role, profile):
             answers[str(q["id"])] = random.sample(q["options"], k=min(2, len(q["options"])))
         elif q["type"] == "likert":
             answers[str(q["id"])] = profile.pop(0) if profile else random.randint(3, 5)
+        elif q["type"] == "text":
+            answers[str(q["id"])] = "（演示数据）学校正在推进平台整合，教师使用意愿较高。"
         else:
-            answers[str(q["id"])] = random.choice(q["options"])
+            opts = q.get("options") or []
+            if opts:
+                answers[str(q["id"])] = random.choice(opts)
     return answers
 
 
