@@ -19,7 +19,7 @@ import re
 import requests
 
 import qbank
-from content import DIMENSIONS, LEVELS, ROLES, SCHOOL_WEIGHTS, level_of
+from content import DIMENSIONS, EVIDENCE_ITEMS, LEVELS, ROLES, SCHOOL_WEIGHTS, level_of
 
 AI_BASE_URL = os.getenv("AI_BASE_URL", "https://tokenhub.tencentmaas.com/v1/chat/completions")
 AI_MODEL = os.getenv("AI_MODEL", "hy4-flash")
@@ -46,7 +46,15 @@ def score_submission(role, answers, questions=None):
     for q in questions:
         if q["type"] != "likert":
             continue
-        per_question[q["id"]] = _to_score(norm.get(str(q["id"])))
+        raw = norm.get(str(q["id"]))
+        # 反向题：选择值取补（6 - v），“不清楚”（0）按缺失处理
+        try:
+            value = float(raw) if raw not in (None, "") else None
+        except (TypeError, ValueError):
+            value = None
+        if value is not None and value >= 1 and q.get("reverse"):
+            value = 6 - value
+        per_question[q["id"]] = _to_score(value)
 
     dims = []
     weighted_sum, weight_sum = 0.0, 0.0
@@ -288,7 +296,7 @@ def analyze_evidence(school, items, file_names, note="", excerpts=None):
         return None, "skipped"
     try:
         have = "、".join(str(i) for i in sorted(items)) or "无"
-        missing = "、".join(str(i) for i in range(1, 11) if i not in items) or "无"
+        missing = "、".join(str(i) for i in range(1, len(EVIDENCE_ITEMS) + 1) if i not in items) or "无"
         body = ""
         if excerpts:
             chunks = []

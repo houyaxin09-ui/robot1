@@ -42,7 +42,7 @@
     </div>
   </section>
 
-  {% for sec in ['basic', 'maturity'] %}
+  {% for sec in ['basic', 'maturity', 'open'] %}
     {% set sec_items = quiz.questions | selectattr('section', 'equalto', sec) | list %}
     {% if sec_items %}
     <section class="panel">
@@ -86,16 +86,24 @@
             </div>
 
           {% elif q.type == 'likert' %}
-            <div class="likert">
-              {% for value, label in [(1,'非常不符合'),(2,'比较不符合'),(3,'一般'),(4,'比较符合'),(5,'非常符合')] %}
-              <label class="likert-opt">
-                <input type="radio" name="q{{ q.id }}" value="{{ value }}"
-                       {% if cur and cur|string == value|string %}checked{% endif %}>
-                <span class="likert-num">{{ value }}</span>
-                <span class="likert-label">{{ label }}</span>
+            <div class="likert {% if q.options and q.options[0].value == 0 %}likert-6{% endif %}">
+              {% for opt in q.options %}
+              <label class="likert-opt {% if opt.value == 0 %}likert-unknown{% endif %}">
+                <input type="radio" name="q{{ q.id }}" value="{{ opt.value }}"
+                       {% if cur is not none and cur|string == opt.value|string %}checked{% endif %}>
+                {% if opt.value == 0 %}
+                <span class="likert-num">?</span>
+                {% else %}
+                <span class="likert-num">{{ opt.value }}</span>
+                {% endif %}
+                <span class="likert-label">{{ opt.label }}</span>
               </label>
               {% endfor %}
             </div>
+
+          {% elif q.type == 'text' %}
+            <textarea name="q{{ q.id }}" rows="4" style="width:100%;"
+                      placeholder="请填写您的看法（选填）">{{ cur or '' }}</textarea>
           {% endif %}
         </li>
         {% endfor %}

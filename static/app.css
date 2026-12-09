@@ -375,3 +375,15 @@ label.check { display: flex; align-items: center; gap: 6px; font-size: .9rem; }
 .q-table th:nth-child(10) { width: 208px; }
 .q-table td { word-break: break-word; }
 .q-table td.q-title-cell { max-width: none; }
+
+
+/* 六列量表（含“不清楚”） */
+.likert.likert-6 { grid-template-columns: repeat(6, 1fr); }
+.likert-opt.likert-unknown { border-style: dashed; }
+.likert-opt.likert-unknown .likert-num { color: var(--muted); }
+.likert-opt.likert-unknown:has(input:checked) { background: #f3f4f6; border-color: var(--muted); }
+.likert-opt.likert-unknown:has(input:checked) .likert-num,
+.likert-opt.likert-unknown:has(input:checked) .likert-label { color: var(--ink-2); }
+@media (max-width: 760px) {
+  .likert.likert-6 { grid-template-columns: repeat(3, 1fr); }
+}

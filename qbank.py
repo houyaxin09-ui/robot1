@@ -11,8 +11,8 @@ import json
 import store
 from content import DIMENSIONS, LIKERT_OPTIONS, QUESTIONNAIRES, ROLES
 
-QUESTION_TYPES = {"single": "单选题", "multi": "多选题", "likert": "量表题（1-5）"}
-SECTIONS = {"basic": "基本情况", "maturity": "成熟度（量表）"}
+QUESTION_TYPES = {"single": "单选题", "multi": "多选题", "likert": "量表题（1-5）", "text": "开放题"}
+SECTIONS = {"basic": "基本情况", "maturity": "成熟度（量表）", "open": "开放题"}
 
 
 # ------------------------------------------------------------------ 播种
@@ -31,16 +31,16 @@ def ensure_seed():
         for role, quiz in QUESTIONNAIRES.items():
             for q in quiz["questions"]:
                 options = None
-                if q["type"] in ("single", "multi"):
-                    options = json.dumps(q.get("options", []), ensure_ascii=False)
+                if q.get("options"):
+                    options = json.dumps(q["options"], ensure_ascii=False)
                 conn.execute(
                     "INSERT INTO bank_questions(scope,school,role,section,no,type,title,options_json,"
-                    "required,scored,dimension,active,builtin,created_at)"
-                    " VALUES('global',NULL,?,?,?,?,?,?,?,?,?,1,1,?)",
+                    "required,scored,dimension,active,reverse,builtin,created_at)"
+                    " VALUES('global',NULL,?,?,?,?,?,?,?,?,?,1,?,1,?)",
                     (role, q["section"], q["no"], q["type"], q["title"], options,
                      1 if q["required"] else 0,
                      1 if (q["type"] == "likert" and q["section"] == "maturity") else 0,
-                     q.get("dimension"), store.now_str()))
+                     q.get("dimension"), 1 if q.get("reverse") else 0, store.now_str()))
                 added += 1
         conn.commit()
         return added
@@ -60,13 +60,14 @@ def restore_builtin():
             if (role, q["title"]) in existing:
                 continue
             options = None
-            if q["type"] in ("single", "multi"):
-                options = json.dumps(q.get("options", []), ensure_ascii=False)
+            if q.get("options"):
+                options = json.dumps(q["options"], ensure_ascii=False)
             store.add_question(
                 role=role, section=q["section"], qtype=q["type"], title=q["title"],
                 options_json=options, required=1 if q["required"] else 0,
                 scored=1 if (q["type"] == "likert" and q["section"] == "maturity") else 0,
                 dimension=q.get("dimension"), scope="global", no=q["no"], builtin=1,
+                reverse=1 if q.get("reverse") else 0,
             )
             added += 1
     return added
@@ -75,6 +76,12 @@ def restore_builtin():
 # ------------------------------------------------------------------ 读取
 def _parse_options(row):
     if row["type"] == "likert":
+        raw = row.get("options_json")
+        if raw:
+            try:
+                return json.loads(raw)
+            except (TypeError, ValueError):
+                pass
         return LIKERT_OPTIONS
     raw = row.get("options_json")
     if not raw:
@@ -96,6 +103,7 @@ def to_question(row):
         "required": bool(row["required"]),
         "scored": bool(row["scored"]),
         "dimension": row["dimension"],
+        "reverse": bool(row["reverse"]) if "reverse" in row.keys() else False,
         "scope": row["scope"],
         "school": row["school"],
         "active": bool(row["active"]),
@@ -113,7 +121,8 @@ def questions_for(role, school=None, include_inactive=False):
             picked.append(row)
         elif school_key and (row["school"] or "").strip() == school_key:
             picked.append(row)
-    picked.sort(key=lambda r: (0 if r["section"] == "basic" else 1, r["no"], r["id"]))
+    _SECTION_ORDER = {"basic": 0, "maturity": 1, "open": 2}
+    picked.sort(key=lambda r: (_SECTION_ORDER.get(r["section"], 3), r["no"], r["id"]))
     return [to_question(r) for r in picked]
 
 
@@ -165,7 +174,7 @@ def _options_payload(qtype, options_text):
 
 
 def create_question(role, section, qtype, title, options_text="", required=True,
-                    scored=False, dimension=None, scope="global", school=None):
+                    scored=False, dimension=None, scope="global", school=None, reverse=False):
     if role not in ROLES:
         raise ValueError("身份不合法")
     if section not in SECTIONS:
@@ -174,10 +183,12 @@ def create_question(role, section, qtype, title, options_text="", required=True,
         raise ValueError("题型不合法")
     if not (title or "").strip():
         raise ValueError("题干不能为空")
-    if qtype != "likert":
+    if qtype in ("single", "multi"):
         options = _options_payload(qtype, options_text)
         if not options or options == "[]":
             raise ValueError("单选/多选题至少要有一个选项")
+    elif qtype == "text":
+        options = None
     else:
         options = None
         if section == "maturity" and scored and not dimension:
@@ -188,7 +199,7 @@ def create_question(role, section, qtype, title, options_text="", required=True,
     return store.add_question(role=role, section=section, qtype=qtype, title=title.strip(),
                               options_json=options, required=1 if required else 0,
                               scored=1 if scored else 0, dimension=dimension,
-                              scope=scope, school=school)
+                              scope=scope, school=school, reverse=1 if reverse else 0)
 
 
 def update_question(question_id, **kwargs):

@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS bank_questions(
     scored INTEGER DEFAULT 0,                  -- 是否计入成熟度得分
     dimension TEXT,                            -- 计分题所属维度（须在 content.DIMENSIONS 中）
     active INTEGER DEFAULT 1,
+    reverse INTEGER DEFAULT 0,                 -- 是否反向计分
     builtin INTEGER DEFAULT 0,                 -- 是否为系统内置题（恢复默认时用）
     created_at TEXT NOT NULL
 );
@@ -158,6 +159,7 @@ def init_db(portal_defaults=None):
     _ensure_column(conn, "respondents", "account_id", "INTEGER")
     _ensure_column(conn, "evidence_sets", "account_id", "INTEGER")
     _ensure_column(conn, "evidence_files", "text_excerpt", "TEXT")
+    _ensure_column(conn, "bank_questions", "reverse", "INTEGER DEFAULT 0")
     conn.executescript(
         "CREATE INDEX IF NOT EXISTS idx_respondents_account ON respondents(account_id);"
         "CREATE INDEX IF NOT EXISTS idx_evidence_account ON evidence_sets(account_id);")
@@ -333,7 +335,8 @@ def list_evidence_sets_by_account(account_id, limit=50):
 
 # ------------------------------------------------------------------ 题库
 QUESTION_FIELDS = ("scope", "school", "role", "section", "no", "type", "title",
-                   "options_json", "required", "scored", "dimension", "active", "builtin")
+                   "options_json", "required", "scored", "dimension", "active",
+                   "reverse", "builtin")
 
 
 def _question_dict(row):
@@ -403,16 +406,17 @@ def next_question_no(role, scope="global", school=None, section=None):
 
 def add_question(role, section, qtype, title, options_json=None, required=1,
                  scored=0, dimension=None, scope="global", school=None,
-                 no=None, builtin=0, active=1):
+                 no=None, builtin=0, active=1, reverse=0):
     if no is None:
         no = next_question_no(role, scope, school)
     conn = connect()
     try:
         cur = conn.execute(
             "INSERT INTO bank_questions(scope,school,role,section,no,type,title,options_json,"
-            "required,scored,dimension,active,builtin,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "required,scored,dimension,active,reverse,builtin,created_at)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (scope, school, role, section, no, qtype, title, options_json,
-             int(required), int(scored), dimension, int(active), int(builtin), now_str()))
+             int(required), int(scored), dimension, int(active), int(reverse), int(builtin), now_str()))
         conn.commit()
         return conn.execute("SELECT * FROM bank_questions WHERE id=?", (cur.lastrowid,)).fetchone()
     finally:
@@ -421,7 +425,7 @@ def add_question(role, section, qtype, title, options_json=None, required=1,
 
 def update_question(question_id, **fields):
     allowed = {"role", "section", "no", "type", "title", "options_json", "required",
-               "scored", "dimension", "active", "school", "scope"}
+               "scored", "dimension", "active", "school", "scope", "reverse"}
     sets, params = [], []
     for key, value in fields.items():
         if key in allowed:

@@ -116,8 +116,15 @@ def _collect_answers(questions):
                 missing.append(q["no"])
         elif q["type"] == "likert":
             raw = request.form.get(name, "").strip()
-            if raw.isdigit() and 1 <= int(raw) <= 5:
+            # 0 表示“不清楚”，按缺失值记录，不计分但算已答
+            if raw.isdigit() and 0 <= int(raw) <= 5:
                 answers[str(q["id"])] = int(raw)
+            elif q["required"]:
+                missing.append(q["no"])
+        elif q["type"] == "text":
+            raw = (request.form.get(name) or "").strip()
+            if raw:
+                answers[str(q["id"])] = raw
             elif q["required"]:
                 missing.append(q["no"])
         else:
