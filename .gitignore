@@ -14,3 +14,8 @@ instance/
 static/upload/
 _tmp_*
 _shot_*
+_tm.*
+_tok.json
+_proxy.py
+_prep.py
+*.log
