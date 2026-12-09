@@ -1,93 +1,122 @@
-# 中小学教学数字化转型成熟度评估系统
+# 中小学教学数字化转型成熟度评估系统 V1.0
 
-依据《中小学教学数字化转型成熟度评估系统设计》与四份原始材料（教师版问卷、教学管理者版问卷、学生版问卷、佐证材料提交说明）实现的评估与材料收集平台。
+面向中小学校的教学数字化转型成熟度测评系统。四类身份（教师 / 教学管理者 / 学生 / 学校教务处）分别登录，
+填写对应问卷或提交佐证材料，系统按维度算分、判定 L1–L5 等级，并生成诊断文字；管理端可按学校汇总、按身份导出。
 
-- **先登录、再按身份进入**：账号决定能看到什么，四种身份分别是中小学教师（问卷1）、教学管理者（问卷2）、中小学学生（问卷3）、学校教务处／数字化负责人（佐证材料）；管理员进入管理端。
-- **两条收集通道**：
-  - 方向1：本系统在线问卷，提交即出成熟度得分（L1 起步期 ~ L5 引领期）+ 维度得分 + 大模型诊断分析。
-  - 方向2：问卷星 / 微信小程序收集，导出后在管理端导入，与本系统数据合并统计、统一导出。
-- **管理端**：看板、答卷明细、佐证材料、校级汇总与诊断、题库管理、账号管理、Excel/CSV/打包导出、门户链接配置、批量导入。
+## 一、题库（2026-12-09 完善版）
 
-## 界面预览
+| 身份 | 基本情况 | 量表 | 其他 | 合计 |
+| --- | --- | --- | --- | --- |
+| 中小学教师 `teacher` | 11 题 | 43 题（6 档：不清楚 + 1–5） | — | **54 题** |
+| 教学管理者 `education_manager` | 11 题 | 26 题（6 档） | 开放题 1 题 | **38 题** |
+| 中小学学生 `student` | 4 题 | 19 题（第 18 题反向计分） | — | **23 题** |
+| 学校教务处 `school_admin` | — | — | 佐证材料 **15 项**清单 | — |
 
-| 登录页 | 身份首页（教师） | 结果页（得分 · 维度 · 诊断） |
-| --- | --- | --- |
-| ![登录页](docs/images/登录页.png) | ![身份首页](docs/images/我的首页.png) | ![结果页](docs/images/结果页.png) |
+题库合计 **115 题**，首次启动自动写入数据库，之后可在管理端「题库管理」增删改。
 
-| 问卷页（桌面） | 账号管理（管理端） | 题库管理（管理端） |
-| --- | --- | --- |
-| ![问卷页](docs/images/问卷页-桌面.png) | ![账号管理](docs/images/账号管理.png) | ![题库管理](docs/images/题库管理.png) |
+成熟度维度：教师 7 维、管理者 6 维、学生 6 维，**维度等权**（教师各 14.3%，其余各 16.7%）。
+单题折算 `(选项 − 1) ÷ 4 × 100`；选「不清楚」按缺失值处理，计入已答但不进均值。
+等级阈值：85 / 70 / 55 / 40 对应 L5–L1。
 
-| 本校附加题（学校账号） | 首页（暗色模式） |
-| --- | --- |
-| ![本校附加题](docs/images/本校附加题.png) | ![首页暗色](docs/images/我的首页-暗色.png) |
+## 二、环境要求
 
-> 登录进入后的首页按最初版本的样子：居中标题、当前身份、一排按钮（填写问卷／我的答卷／切换暗色模式／退出登录）。
+- Python 3.9 及以上（实测 3.11、3.15）
+- SQLite 3（Python 自带，无需单独安装）
+- 可选：OpenAI 兼容的大模型接口（不配则诊断退化为规则文本）
 
-> 截图来自 `python seed_demo.py` 生成的演示数据；结果页的诊断文本在配置 `AI_API_KEY` 后为真实大模型输出，未配置时为规则分析。
+依赖见 `requirements.txt`，版本已固定。
 
-## 快速开始
+## 三、安装与启动
 
 ```bash
+git clone https://github.com/houyaxin09-ui/robot1.git
+cd robot1
+
+python -m venv .venv
+# Windows
+.venv\Scripts\activate
+# Linux / macOS
+source .venv/bin/activate
+
 pip install -r requirements.txt
-cp .env.example .env          # 填入 FLASK_SECRET_KEY、AI_API_KEY
-python app.py                 # http://127.0.0.1:5000
-python tests/test_smoke.py    # 17 项冒烟测试，不联网、不调用大模型
-python seed_demo.py           # 可选：写入演示数据，便于查看看板效果
 ```
 
-### 默认账号（密码均为 `123456`）
+在项目根目录新建 `.env`（最少两行，其余可选）：
 
-| 账号 | 身份 | 登录后进入 |
+```ini
+FLASK_SECRET_KEY=换成一串随机字符
+AI_API_KEY=你的大模型密钥
+# 可选
+AI_BASE_URL=https://tokenhub.tencentmaas.com/v1/chat/completions
+AI_MODEL=hy4-flash
+AI_ENABLED=1
+```
+
+启动：
+
+```bash
+python app.py
+# 生产模式
+gunicorn app:app --timeout 120 --workers 1 --threads 8
+```
+
+首次启动会自建数据库、创建 5 个默认账号、写入 115 道题。默认访问 `http://127.0.0.1:5000`。
+
+## 四、默认账号
+
+| 账号 | 身份 | 初始口令 |
 | --- | --- | --- |
-| `teacher` | 中小学教师 | 问卷1 + 我的答卷 |
-| `education_manager` | 教学管理者 | 问卷2 + 我的答卷 |
-| `student` | 中小学学生 | 问卷3 + 我的答卷 |
-| `school` | 学校教务处／数字化负责人 | 佐证材料提交 + 我的材料 |
-| `manager` | 系统管理员 | 管理端（含账号管理） |
+| `manager` | 系统管理员 | `123456` |
+| `teacher` | 中小学教师 | `123456` |
+| `education_manager` | 教学管理者 | `123456` |
+| `student` | 中小学学生 | `123456` |
+| `school` | 学校教务处／数字化负责人 | `123456` |
 
-账号由 `store.ensure_default_accounts()` 在启动时自动创建，已存在则不会重置密码；管理员可在「账号管理」里新增账号、批量导入 CSV、重置密码、停用账号。同一账号可多次填写问卷，每次都生成独立记录与结果。
+首次登录后请立即修改口令；`manager` 账号不允许停用。
 
-## 主要路由
+## 五、自检
 
-| 路由 | 说明 |
-| --- | --- |
-| `/login`、`/logout` | 登录／退出（未登录访问其他页面会跳回登录页） |
-| `/home` | 身份首页：本身份可做的操作 + 我的答卷／材料 |
-| `/q/teacher`、`/q/education_manager`、`/q/student` | 在线问卷（仅对应身份可进） |
-| `/r/<编号>` | 单份答卷结果（仅本人或管理员） |
-| `/evidence` | 佐证材料提交（仅学校账号） |
-| `/my/records` | 我的全部答卷与材料 |
-'| `/admin/questions` | 题库管理：增删改题目、设计分与维度、停用、恢复内置题（仅 admin） |
-| `/my/questions` | 本校附加题管理（仅学校账号，只影响本校填答者） |
-| `/admin/*` | 管理端（仅 admin） |'
+```bash
+curl http://127.0.0.1:5000/healthz
+# {"ai": true, "ok": true, "service": "maturity-assessment"}
 
-## 目录结构
-
-```
-app.py                     应用入口（create_app / gunicorn app:app）
-auth.py                    登录态与权限：login_required / admin_required / role_required
-content.py                 题目、维度权重、等级、佐证清单、门户默认配置（唯一题目来源）
-analysis.py                成熟度评分 + 大模型分析（单人／校级／佐证材料正文）
-store.py                   data.db 建表与查询（账号、答卷、佐证、门户配置、导入记录）
-exports.py                 Excel / CSV / 打包导出
-views_public.py            登录、身份首页、问卷、结果页、佐证材料提交、我的记录
-views_admin.py             管理端全部路由（含账号管理）
-templates/                 Jinja 模板（移动端优先，微信内可直接打开）
-static/app.css, app.js     全站样式与脚本
-tests/test_smoke.py        冒烟测试
-docs/                      使用说明、两方向实施说明、界面截图
-archive/                   旧版前端（已被新页面取代，仅作备份）
+python tests/test_smoke.py     # 20 条用例，离线运行，约 3 秒
 ```
 
-## 部署（Render）
+打开根路径应跳转登录页；用 `manager` 登录后，题库管理里应能看到 115 道题。
 
-- 构建：`pip install -r requirements.txt`
-- 启动：取 `Procfile`（`gunicorn app:app --timeout 120 --workers 2 --threads 4`）
-- 环境变量：`FLASK_SECRET_KEY`、`AI_API_KEY`（可选 `AI_BASE_URL`、`AI_MODEL`、`AI_ENABLED`）
-- 注意：Render 默认磁盘非持久，重新部署会丢失 `data.db` 与 `static/upload/evidence`。
-  正式收集期间请定期在管理端「打包下载（答卷+材料）」备份，或挂载 Render Disk 并把
-  `DATA_DB_PATH`、`UPLOAD_DIR` 指向挂载目录。
-- 首次部署后请立即用 `manager / 123456` 登录，在「账号管理」改掉默认密码。
+## 六、目录结构
 
-详细操作见 [docs/使用说明.md](docs/使用说明.md)，两个方向的取舍与集成方式见 [docs/两方向实施说明.md](docs/两方向实施说明.md)。
+```
+app.py              应用入口：配置、建库、蓝图注册、错误页、健康检查
+auth.py             登录态与权限校验
+content.py          题库与佐证清单、维度权重、等级阈值等常量
+qbank.py            题库读写、校验、内置题播种
+analysis.py         折算、维度汇总、等级判定、大模型诊断、材料正文提取
+store.py            建表与数据访问（accounts / bank_questions / respondents /
+                    submissions / evidence_sets / evidence_files / portal_links / imports）
+exports.py          CSV、Excel、打包导出
+views_public.py     公开端路由（登录、首页、问卷、结果、佐证、记录、本校附加题）
+views_admin.py      管理端路由（看板、明细、题库、账号、导入、导出、配置）
+templates/          页面模板（22 个）
+static/             样式与脚本
+tests/test_smoke.py 自动化用例 20 条
+docs/               使用说明、实施说明、文档用截图
+seed_demo.py        生成演示数据（--count / --schools）
+```
+
+数据落在两处：项目目录下的 `data.db` 与 `static/upload/evidence/`，备份这两处即为全量备份。
+
+## 七、部署
+
+- `Procfile`：`web: gunicorn app:app --timeout 120 --workers 1 --threads 8 --access-logfile -`
+- `render.yaml`：Blueprint 配置，环境变量在平台侧填写
+- 生产必须配置 `FLASK_SECRET_KEY`；`AI_API_KEY` 缺失时诊断自动降级
+
+注意：若使用免费实例，磁盘不持久，重新部署会清空数据；正式收集前请先在管理端「打包下载（答卷+材料）」备份。
+
+## 八、开发约定
+
+- 题库改动走管理端或 `content.py`，改完重启会写入数据库（已有题库时不会重复播种）
+- 历史答卷的分数在提交时即固定，后续调权重或阈值不回溯
+- 提交前跑 `python tests/test_smoke.py`
