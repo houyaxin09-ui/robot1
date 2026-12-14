@@ -1,12 +1,21 @@
 ﻿{% extends "base.html" %}
 {% block title %}评估模型 · 中小学教学数字化转型成熟度评估系统{% endblock %}
 {% block content %}
-<div style="max-width: 920px; margin: 0 auto;">
+<div style="max-width: 1180px; margin: 0 auto;">
   <h1>中小学教学数字化转型成熟度评估模型</h1>
   <p class="muted">
     数据采集：多源数据采集（教师问卷、教学管理者问卷、学生问卷与学校佐证材料）；
     指标赋权：AHP 层次分析法；综合测算：<b>D = Σ(指标得分 × 指标权重)</b>，1.0–5.0 分制。
   </p>
+
+  <section class="panel" style="padding: 10px; overflow-x: auto;">
+    <img src="{{ url_for('static', filename='img/eval-model.svg') }}"
+         alt="中小学教学数字化转型成熟度评估模型图"
+         style="width: 100%; min-width: 1000px; display: block; border-radius: 14px;">
+    <p class="muted small" style="text-align: center; margin: 8px 0 2px;">
+      图 1　中小学教学数字化转型成熟度评估模型（A1 支撑条件 / A2 教学实践 / A3 发展成效）
+    </p>
+  </section>
 
   {% for l in MODEL_LAYERS %}
   <section class="panel">
