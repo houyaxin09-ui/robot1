@@ -11,17 +11,18 @@
   <div class="panel-head">
     <h2 class="panel-title">成熟度得分</h2>
     <div class="result-chip" style="background: {{ scores.level.color }}">
-      {{ scores.total if scores.total is not none else '—' }} 分 · {{ scores.level.code }} {{ scores.level.name }}
+      {{ '%.2f'|format(scores.total) if scores.total is not none else '—' }} 分 / 5 · {{ scores.level.code }} {{ scores.level.name }}
     </div>
   </div>
   <table class="table">
-    <thead><tr><th>维度</th><th>权重</th><th>得分</th><th>作答</th><th>说明</th></tr></thead>
+    <thead><tr><th>指标</th><th>层</th><th>权重</th><th>得分</th><th>作答</th><th>说明</th></tr></thead>
     <tbody>
       {% for d in scores.dimensions %}
       <tr>
         <td>{{ d.name }}</td>
-        <td>{{ (d.weight * 100)|round(0)|int }}%</td>
-        <td>{{ d.score if d.score is not none else '—' }}</td>
+        <td class="small">{{ d.layer or '—' }}</td>
+        <td>{{ '%.1f'|format(d.weight * 100) }}%</td>
+        <td>{{ '%.2f'|format(d.score) if d.score is not none else '—' }}</td>
         <td>{{ d.answered }}/{{ d.items }}</td>
         <td class="small muted">{{ d.desc }}</td>
       </tr>

@@ -20,13 +20,13 @@
     </div>
   </div>
   <table class="table">
-    <thead><tr><th>身份</th><th>样本数</th><th>平均综合得分</th><th>说明</th></tr></thead>
+    <thead><tr><th>身份</th><th>样本数</th><th>平均综合得分（1–5）</th><th>说明</th></tr></thead>
     <tbody>
       {% for key, info in stats.by_role.items() %}
       <tr>
         <td>{{ roles.get(key, {}).get('label', key) }}</td>
         <td>{{ info.count }}</td>
-        <td>{{ info.avg|round(1) if info.avg is not none else '—' }}</td>
+        <td>{{ info.avg|round(2) if info.avg is not none else '—' }}</td>
         <td class="muted small">{{ roles.get(key, {}).get('paper', '') }}</td>
       </tr>
       {% else %}
@@ -59,7 +59,7 @@
 
 <section class="panel">
   <h2 class="panel-title">校级汇总（前 12 所）</h2>
-  <p class="muted small">加权规则：教师 35%、教学管理者 35%、学生 30%；某身份无样本时按其余权重重新归一。</p>
+  <p class="muted small">综合分为 1.0–5.0 分制；校级加权规则：教师 35%、教学管理者 35%、学生 30%；某身份无样本时按其余权重重新归一。</p>
   <table class="table">
     <thead>
       <tr><th>学校</th><th>教师</th><th>管理者</th><th>学生</th><th>加权总分</th><th>等级</th><th>佐证</th></tr>
@@ -69,9 +69,9 @@
       <tr>
         <td>{{ s.school }}</td>
         {% for r in ['teacher', 'education_manager', 'student'] %}
-        <td>{{ s.roles.get(r, {}).get('avg')|round(1) if s.roles.get(r, {}).get('avg') is not none else '—' }}</td>
+        <td>{{ s.roles.get(r, {}).get('avg')|round(2) if s.roles.get(r, {}).get('avg') is not none else '—' }}</td>
         {% endfor %}
-        <td><b>{{ s.total|round(1) if s.total is not none else '—' }}</b></td>
+        <td><b>{{ s.total|round(2) if s.total is not none else '—' }}</b></td>
         <td><span class="level-tag" style="background: {{ s.level.color }}">{{ s.level.code }}</span></td>
         <td>{{ '已提交' if s.evidence else '未提交' }}</td>
       </tr>

@@ -73,6 +73,12 @@ def login():
     return render_template("login.html", roles=ROLES)
 
 
+@bp.route("/model")
+def model():
+    """公开的评估模型说明页（A1–A3 / B1–B13、AHP 权重与五档区间）。"""
+    return render_template("model.html")
+
+
 @bp.route("/logout")
 def logout():
     auth.logout_account()

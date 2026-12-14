@@ -141,12 +141,12 @@ class MaturityAppTest(unittest.TestCase):
             codes.append(code)
             page = client.get(resp.headers["Location"])
             self.assertEqual(page.status_code, 200)
-            self.assertIn("维度得分", page.get_data(as_text=True))
+            self.assertIn("指标得分", page.get_data(as_text=True))
 
         first = store.get_submission_by_code(codes[0])
         second = store.get_submission_by_code(codes[1])
-        self.assertEqual(first["total"], 100.0)
-        self.assertEqual(second["total"], 50.0)
+        self.assertEqual(first["total"], 5.0)
+        self.assertEqual(second["total"], 3.0)
         self.assertEqual(store.get_respondent_by_code(codes[0])["account_id"],
                          store.get_account_by_username("teacher")["id"])
 
@@ -349,7 +349,7 @@ class MaturityAppTest(unittest.TestCase):
         resp = client.post("/admin/questions/new", data={
             "role": "teacher", "section": "maturity", "type": "likert",
             "title": "【测试】我会主动向同事分享数字化教学经验。",
-            "required": "on", "scored": "on", "dimension": "规划与治理参与",
+            "required": "on", "scored": "on", "dimension": "B1 发展规划",
         })
         self.assertEqual(resp.status_code, 302)
         rows = store.list_questions(role="teacher", include_inactive=True)
@@ -357,7 +357,7 @@ class MaturityAppTest(unittest.TestCase):
         added = [q for q in rows if "测试" in q["title"]]
         self.assertTrue(added)
         self.assertEqual(added[0]["scored"], 1)
-        self.assertEqual(added[0]["dimension"], "规划与治理参与")
+        self.assertEqual(added[0]["dimension"], "B1 发展规划")
 
         # 教师问卷里能看到这道题，并参与计分
         teacher = app.test_client()
@@ -370,20 +370,20 @@ class MaturityAppTest(unittest.TestCase):
         self.assertEqual(resp.status_code, 302, resp.get_data(as_text=True)[:300])
         code = resp.headers["Location"].rsplit("/", 1)[-1]
         sub = store.get_submission_by_code(code)
-        self.assertEqual(sub["total"], 100.0)
+        self.assertEqual(sub["total"], 5.0)
 
         # 编辑题干
         qid = added[0]["id"]
         resp = teacher.post("/admin/questions/%d/edit" % qid, data={
             "role": "teacher", "section": "maturity", "type": "likert",
             "title": "【测试】修改后的题干", "required": "on", "scored": "on",
-            "dimension": "规划与治理参与",
+            "dimension": "B1 发展规划",
         })
         self.assertEqual(resp.status_code, 403)  # 教师无权改题库
         resp = client.post("/admin/questions/%d/edit" % qid, data={
             "role": "teacher", "section": "maturity", "type": "likert",
             "title": "【测试】修改后的题干", "required": "on", "scored": "on",
-            "dimension": "规划与治理参与",
+            "dimension": "B1 发展规划",
         })
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(store.get_question(qid)["title"], "【测试】修改后的题干")

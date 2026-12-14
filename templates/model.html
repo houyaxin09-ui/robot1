@@ -1,0 +1,52 @@
+﻿{% extends "base.html" %}
+{% block title %}评估模型 · 中小学教学数字化转型成熟度评估系统{% endblock %}
+{% block content %}
+<div style="max-width: 920px; margin: 0 auto;">
+  <h1>中小学教学数字化转型成熟度评估模型</h1>
+  <p class="muted">
+    数据采集：多源数据采集（教师问卷、教学管理者问卷、学生问卷与学校佐证材料）；
+    指标赋权：AHP 层次分析法；综合测算：<b>D = Σ(指标得分 × 指标权重)</b>，1.0–5.0 分制。
+  </p>
+
+  {% for l in MODEL_LAYERS %}
+  <section class="panel">
+    <h2 class="panel-title" style="border-left: 6px solid {{ l.color }}; padding-left: 10px;">
+      {{ l.code }} {{ l.name }}（{{ l.stage }} · 层权重 {{ (l.weight * 100)|round(0)|int }}%）
+    </h2>
+    <p class="muted small">{{ l.desc }}</p>
+    <table class="table">
+      <thead><tr><th>二级指标</th><th>全局权重</th><th>内涵</th></tr></thead>
+      <tbody>
+        {% for ind in INDICATORS if ind.layer == l.code %}
+        <tr>
+          <td class="nowrap"><b>{{ ind.code }} {{ ind.name }}</b></td>
+          <td class="nowrap">{{ '%.2f'|format(ind.weight * 100) }}%</td>
+          <td class="small muted">{{ ind.desc }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endfor %}
+
+  <section class="panel">
+    <h2 class="panel-title">成熟度等级</h2>
+    <table class="table">
+      <thead><tr><th>等级</th><th>分数区间</th><th>说明</th></tr></thead>
+      <tbody>
+        {% for lv in LEVELS|reverse %}
+        <tr>
+          <td class="nowrap"><span class="level-tag" style="background: {{ lv.color }}">{{ lv.code }} {{ lv.name }}</span></td>
+          <td class="nowrap">
+            {% if lv.code == 'L5' %}D ≥ {{ lv.min }}{% else %}{{ lv.min }} ≤ D &lt; {{ lv.max }}{% endif %}
+          </td>
+          <td class="small muted">{{ lv.summary }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <p><a class="btn btn-ghost" href="{{ url_for('public.login') }}">返回登录</a></p>
+</div>
+{% endblock %}

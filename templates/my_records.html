@@ -19,7 +19,7 @@
       <tr>
         <td class="nowrap">{{ s.code }}</td>
         <td>{{ s.school or '—' }}</td>
-        <td>{{ s.total if s.total is not none else '—' }}</td>
+        <td>{{ '%.2f'|format(s.total) if s.total is not none else '—' }}</td>
         <td>{{ s.level_code or '—' }}</td>
         <td class="small">{{ {'done': '已生成', 'failed': '失败', 'pending': '生成中', 'none': '未生成', 'skipped': '未启用'}.get(s.ai_status, s.ai_status) }}</td>
         <td class="nowrap small">{{ s.created_at }}</td>

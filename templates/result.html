@@ -8,9 +8,9 @@
 
 {% block content %}
 <section class="result-head">
-  <div class="result-score" style="--level-color: {{ scores.level.color }}; --deg: {{ ((scores.total or 0) * 3.6)|round(1) }}deg">
-    <span class="score-num">{{ scores.total if scores.total is not none else '—' }}</span>
-    <span class="score-unit">分</span>
+  <div class="result-score" style="--level-color: {{ scores.level.color }}; --deg: {{ ((scores.total or 0) / 5 * 360)|round(1) }}deg">
+    <span class="score-num">{{ '%.2f'|format(scores.total) if scores.total is not none else '—' }}</span>
+    <span class="score-unit">分 / 5</span>
   </div>
   <div class="result-meta">
     <p class="eyebrow">{{ role_info.label }} · {{ role_info.paper }}</p>
@@ -24,22 +24,43 @@
 </section>
 
 <section class="panel">
-  <h2 class="panel-title"><span class="step-dot">1</span>维度得分</h2>
+  <h2 class="panel-title"><span class="step-dot">1</span>模块与指标得分</h2>
+  {% if scores.layers %}
+  <div class="dim-list">
+    {% for l in scores.layers %}
+    <div class="dim-row">
+      <div class="dim-head">
+        <span class="dim-name">{{ l.code }} {{ l.name }} <i class="muted small">（{{ l.stage }}）</i></span>
+        <span class="dim-score">{{ '%.2f'|format(l.score) if l.score is not none else '—' }} 分 / 5
+          <i class="muted small">模块权重 {{ (l.weight * 100)|round(0)|int }}%</i>
+        </span>
+      </div>
+      <div class="bar"><span style="width: {{ ((l.score or 0) / 5 * 100)|round(1) }}%; background: {{ l.color }}"></span></div>
+      <p class="dim-desc muted small">{{ l.desc }}</p>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <h3 style="margin:14px 0 6px;">二级指标（B1–B13）</h3>
   <div class="dim-list">
     {% for d in scores.dimensions %}
     <div class="dim-row">
       <div class="dim-head">
         <span class="dim-name">{{ d.name }}</span>
-        <span class="dim-score">{{ d.score if d.score is not none else '—' }} 分
-          <i class="muted small">权重 {{ (d.weight * 100)|round(0)|int }}%</i>
+        <span class="dim-score">{{ '%.2f'|format(d.score) if d.score is not none else '—' }} 分 / 5
+          <i class="muted small">权重 {{ '%.1f'|format(d.weight * 100) }}%</i>
         </span>
       </div>
-      <div class="bar"><span style="width: {{ d.score or 0 }}%; background: {{ d.level.color }}"></span></div>
+      <div class="bar"><span style="width: {{ ((d.score or 0) / 5 * 100)|round(1) }}%; background: {{ d.level.color }}"></span></div>
       <p class="dim-desc muted small">{{ d.desc }}</p>
     </div>
     {% endfor %}
   </div>
-  <p class="muted small">共 {{ scores.answered }}/{{ scores.items_total }} 道量化题计入评分；{{ scores.scale }}。</p>
+  <p class="muted small">
+    {% if scores.coverage %}本问卷覆盖 {{ scores.coverage.covered }}/{{ scores.coverage.total }} 项二级指标，未覆盖指标不参与本次综合分合成（按已覆盖指标权重归一）；{% endif %}
+    共 {{ scores.answered }}/{{ scores.items_total }} 道量化题计入评分；{{ scores.scale }}。
+  </p>
 </section>
 
 <section class="panel">

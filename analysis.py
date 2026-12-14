@@ -3,10 +3,11 @@
 
 题目来自数据库题库（qbank），答案按题目 id 存储，因此增删题、学校附加题都不会串号。
 
-评分为可解释的加权模型：
-  单题得分 = (选项值 - 1) / 4 * 100          # 1→0 分，5→100 分
-  维度得分 = 该维度内已作答计分题的平均值
-  综合得分 = 各维度得分按权重加权平均（权重见 content.DIMENSIONS）
+评分为可解释的加权模型（中小学教学数字化转型成熟度评估模型）：
+  单题得分 = 选项值（1.0–5.0；反向题取 6 − 值；“不清楚”按缺失处理）
+  指标得分 = 该指标（B1–B13）内已作答计分题的算术平均值
+  综合得分 D = Σ(指标得分 × 指标权重)，指标权重由 AHP 层次分析法确定，总分为 1.0–5.0 分制
+  等级区间：初始级[1.0,1.8)、发展级[1.8,2.6)、成熟级[2.6,3.4)、优化级[3.4,4.2)、引领级[4.2,5.0]
 
 大模型分析通过 OpenAI 兼容接口调用（默认腾讯 tokenhub），无 API Key 或调用失败时，
 自动退化为基于规则的要点式分析。
@@ -19,7 +20,7 @@ import re
 import requests
 
 import qbank
-from content import DIMENSIONS, EVIDENCE_ITEMS, LEVELS, ROLES, SCHOOL_WEIGHTS, level_of
+from content import DIMENSIONS, EVIDENCE_ITEMS, INDICATORS, LEVELS, MODEL_LAYERS, ROLES, SCHOOL_WEIGHTS, level_of
 
 AI_BASE_URL = os.getenv("AI_BASE_URL", "https://tokenhub.tencentmaas.com/v1/chat/completions")
 AI_MODEL = os.getenv("AI_MODEL", "hy4-flash")
@@ -28,17 +29,22 @@ AI_ENABLED = os.getenv("AI_ENABLED", "1") not in ("0", "false", "False", "no")
 
 
 def _to_score(value):
+    """1.0–5.0 五级评分：直接使用原始取值；越界或缺失返回 None。"""
     try:
         v = float(value)
     except (TypeError, ValueError):
         return None
     if v < 1 or v > 5:
         return None
-    return (v - 1.0) / 4.0 * 100.0
+    return v
 
 
 def score_submission(role, answers, questions=None):
-    """answers: {题目id(str): 选项值}，只有“计分的量表题”参与评分。"""
+    """answers: {题目id(str): 选项值}，只有“计分的量表题”参与评分。
+
+    批量：指标得分 = 指标内已作答计分题的均值；综合分 D = Σ(指标得分 × AHP 权重)，
+    只对本题覆盖且有作答的指标按权重归一（1.0–5.0 分制）。
+    """
     questions = questions if questions is not None else qbank.questions_for(role)
     norm = {str(k): v for k, v in (answers or {}).items()}
 
@@ -59,6 +65,7 @@ def score_submission(role, answers, questions=None):
     dims = []
     weighted_sum, weight_sum = 0.0, 0.0
     answered_total, items_total = 0, 0
+    layer_acc = {}
     for cfg in DIMENSIONS.get(role, []):
         values = []
         total_in_dim = 0
@@ -69,33 +76,59 @@ def score_submission(role, answers, questions=None):
             v = per_question.get(q["id"])
             if v is not None:
                 values.append(v)
+        if total_in_dim == 0:
+            continue  # 该身份问卷未覆盖此指标，不展示、不参与合成
         items_total += total_in_dim
         answered_total += len(values)
         if values:
             dim_score = sum(values) / len(values)
             weighted_sum += dim_score * cfg["weight"]
             weight_sum += cfg["weight"]
+            acc = layer_acc.setdefault(cfg["layer"], [0.0, 0.0])
+            acc[0] += dim_score * cfg["weight"]
+            acc[1] += cfg["weight"]
         else:
             dim_score = None
         dims.append({
             "name": cfg["name"],
+            "code": cfg.get("code"),
+            "layer": cfg.get("layer"),
+            "layer_name": cfg.get("layer_name"),
+            "stage": cfg.get("stage"),
             "desc": cfg["desc"],
             "weight": cfg["weight"],
-            "score": None if dim_score is None else round(dim_score, 1),
+            "score": None if dim_score is None else round(dim_score, 2),
             "answered": len(values),
             "items": total_in_dim,
             "level": level_of(dim_score) if dim_score is not None else level_of(None),
         })
 
-    total = round(weighted_sum / weight_sum, 1) if weight_sum else None
+    raw_total = weighted_sum / weight_sum if weight_sum else None
+    layers = []
+    for layer in MODEL_LAYERS:
+        acc = layer_acc.get(layer["code"])
+        if acc and acc[1]:
+            l_score = acc[0] / acc[1]
+        else:
+            l_score = None
+        layers.append({
+            "code": layer["code"], "name": layer["name"], "stage": layer["stage"],
+            "color": layer["color"], "desc": layer["desc"], "weight": layer["weight"],
+            "score": None if l_score is None else round(l_score, 2),
+            "level": level_of(l_score) if l_score is not None else level_of(None),
+        })
+
     return {
         "role": role,
+        "model": "AHP-3L13B",
         "dimensions": dims,
-        "total": total,
-        "level": level_of(total),
+        "layers": layers,
+        "total": None if raw_total is None else round(raw_total, 2),
+        "level": level_of(raw_total),
         "answered": answered_total,
         "items_total": items_total,
-        "scale": "1-5 五级量表，折算为 0-100 分",
+        "coverage": {"covered": len(dims), "total": len(INDICATORS)},
+        "scale": "1.0–5.0 五级评分（指标得分为该指标作答均值；综合分 D = Σ 指标得分 × AHP 指标权重）",
     }
 
 
@@ -140,18 +173,18 @@ def fallback_analysis(role, scores, meta=None):
     ranked = sorted(scored, key=lambda d: d["score"], reverse=True)
     best, worst = ranked[0], ranked[-1]
     level = scores["level"]
-    lines = [f"一、总体判断：{role_label}综合得分 {scores['total']} 分，处于 {level['code']} {level['name']}。{level['summary']}"]
-    lines.append("二、维度表现：" + "；".join(
+    lines = [f"一、总体判断：{role_label}综合得分 {scores['total']} 分（1–5 分制），处于 {level['code']} {level['name']}。{level['summary']}"]
+    lines.append("二、指标表现：" + "；".join(
         f"{d['name']} {d['score']} 分（{d['level']['code']}）" for d in scored))
     lines.append(f"三、主要优势：{best['name']}相对领先（{best['score']} 分）。{best['desc']}")
     lines.append(f"四、主要短板：{worst['name']}相对薄弱（{worst['score']} 分）。{worst['desc']}")
-    weak = [d for d in scored if d["score"] < 60]
+    weak = [d for d in scored if d["score"] < 2.6]
     if weak:
         lines.append("五、改进建议：")
         for d in weak:
-            lines.append(f"　· {d['name']}：先补齐该维度的基础制度与常态化动作，再谈模式创新；建议 1 个月内形成问题清单与责任人。")
+            lines.append(f"　· {d['name']}：先补齐该指标的基础制度与常态化动作，再谈模式创新；建议 1 个月内形成问题清单与责任人。")
     else:
-        lines.append("五、改进建议：各维度均在及格线以上，建议挑选 1-2 个维度做深，形成可复制的校本经验。")
+        lines.append("五、改进建议：各指标均在成熟级（2.6 分）及以上，建议挑选 1-2 个指标做深，形成可复制的校本经验。")
     if meta.get("school"):
         lines.append(f"（说明：以上为规则生成结果，学校：{meta['school']}；如需更具体的诊断，可在后台点击“生成 AI 分析”。）")
     return "\n".join(lines)
@@ -159,8 +192,8 @@ def fallback_analysis(role, scores, meta=None):
 
 SYSTEM_PROMPT = (
     "你是中小学教学数字化转型成熟度评估领域的资深研究者。"
-    "请依据给定的问卷结构化得分与填答者基本情况，输出中文诊断分析。"
-    "要求：1) 必须引用具体维度分数，不得编造数据；2) 语气专业、具体、可执行；"
+    "请依据给定的问卷结构化得分（1.0–5.0 分制，三级模块、十三项指标）与填答者基本情况，输出中文诊断分析。"
+    "要求：1) 必须引用具体指标分数，不得编造数据；2) 语气专业、具体、可执行；"
     "3) 不要输出 Markdown 表格；4) 使用“一、二、三”式小标题；"
     "5) 总字数 400-650 字；6) 结尾给出 3-4 条可落地的改进动作，注明责任主体。"
 )
@@ -195,16 +228,19 @@ def analyze_submission(role, answers, scores, meta=None, questions=None):
     try:
         role_label = ROLES.get(role, {}).get("label", role)
         dims = "；".join(
-            f"{d['name']}（权重{d['weight']}）：{d['score']} 分"
+            f"{d['name']}（权重{d['weight'] * 100:.1f}%）：{d['score']} 分"
             for d in scores["dimensions"] if d["score"] is not None)
         prompt = (
             f"评估对象身份：{role_label}\n"
             f"学校：{meta.get('school') or '未填写'}\n"
             f"基本情况：{_profile_lines(role, answers, questions) or '未填写'}\n"
-            f"量化题作答：{scores['answered']}/{scores['items_total']} 题，五级量表折算为百分制。\n"
-            f"维度得分：{dims}\n"
-            f"综合得分：{scores['total']} 分，等级：{scores['level']['code']} {scores['level']['name']}。\n"
-            "请输出：一、总体判断；二、维度表现解读；三、主要优势；四、关键短板及可能成因；五、改进建议（分学校与个人层面）。"
+            f"量化题作答：{scores['answered']}/{scores['items_total']} 题；1.0–5.0 五级评分，"
+            "指标得分为该指标题目均分（反向题已折算，“不清楚”按缺失处理），"
+            "综合分 D = Σ(指标得分 × AHP 指标权重)，未覆盖指标不参与合成。\n"
+            f"指标得分：{dims}\n"
+            f"综合得分：{scores['total']} 分（1–5 分制），等级：{scores['level']['code']} {scores['level']['name']}。\n"
+            "请输出：一、总体判断；二、指标表现解读（结合三层模块 A1 支撑条件、A2 教学实践、A3 发展成效）；"
+            "三、主要优势；四、关键短板及可能成因；五、改进建议（分学校与个人层面）。"
         )
         text = _call_llm([
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -225,11 +261,11 @@ def analyze_school(school, role_rows, meta=None):
         return None, "skipped"
     try:
         detail = "；".join(
-            f"{ROLES.get(r, {}).get('label', r)}：平均 {v['avg']:.1f} 分（{v['n']} 份样本）"
+            f"{ROLES.get(r, {}).get('label', r)}：平均 {v['avg']:.2f} 分（{v['n']} 份样本）"
             for r, v in role_rows.items() if v.get("avg") is not None)
         prompt = (
             f"学校：{school}\n"
-            f"校级加权综合得分：{meta.get('total')} 分，等级：{meta.get('level_code')} {meta.get('level_name')}\n"
+            f"校级加权综合得分：{meta.get('total')} 分（1–5 分制），等级：{meta.get('level_code')} {meta.get('level_name')}\n"
             f"分角色得分：{detail or '暂无数据'}\n"
             f"佐证材料是否提交：{'已提交' if meta.get('evidence') else '未提交'}\n"
             "请输出校级诊断：一、总体成熟度判断；二、三类主体感知差异及可能原因；"
@@ -310,8 +346,9 @@ def analyze_evidence(school, items, file_names, note="", excerpts=None):
             f"已提交材料的清单编号：{have}\n缺失的清单编号：{missing}\n"
             f"已上传文件名：{'；'.join(file_names[:20]) or '无'}\n"
             f"{body}\n"
-            "请输出：一、材料完整性判断（并指出材料正文体现出的亮点或明显缺口）；二、与数字化转型成熟度"
-            "各维度（规划治理、组织保障、基础设施、资源建设、数据治理）的对应关系；三、建议补充的材料及优先级。"
+            "请输出：一、材料完整性判断（并指出材料正文体现出的亮点或明显缺口）；二、与成熟度模型"
+            "三级模块（A1 支撑条件、A2 教学实践、A3 发展成效）及十三项指标（B1–B13）的对应关系；"
+            "三、建议补充的材料及优先级。"
             "如正文节选为空，不要臆测材料内容。"
         )
         text = _call_llm([

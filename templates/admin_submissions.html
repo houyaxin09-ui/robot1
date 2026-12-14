@@ -40,7 +40,7 @@
       <td>{{ r.school or '未填写' }}</td>
       <td class="small">{{ r.district or '' }}</td>
       <td class="small">{{ '在线' if r.channel == 'online' else ('问卷星' if r.channel == 'wenjuanxing' else r.channel) }}</td>
-      <td>{{ r.total if r.total is not none else '—' }}</td>
+      <td>{{ '%.2f'|format(r.total) if r.total is not none else '—' }}</td>
       <td>{{ r.level_code or '—' }}</td>
       <td class="small">{{ {'done': '已生成', 'failed': '失败', 'pending': '生成中', 'none': '未生成', 'skipped': '未启用'}.get(r.ai_status, r.ai_status) }}</td>
       <td class="nowrap small">{{ r.created_at }}</td>

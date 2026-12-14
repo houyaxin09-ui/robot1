@@ -23,12 +23,12 @@
   {% else %}
     公用题库对全部填答者生效。删除已被作答过的题时，系统会自动改为「停用」，避免历史答卷失去题面。
   {% endif %}
-  量表题可勾选「计入得分」并归属到某个维度：该维度得分按“已作答题目均值”计算，原有权重不变。
+  量表题可勾选「计入得分」并归属到某个指标（B1–B13）：该指标得分按“已作答题目均值”计算，AHP 权重不变。
 </p>
 
 <table class="table q-table">
   <thead>
-    <tr><th>范围</th><th>分区</th><th>题号</th><th>题型</th><th>题干</th><th>必答</th><th>计分</th><th>维度</th><th>状态</th><th>操作</th></tr>
+    <tr><th>范围</th><th>分区</th><th>题号</th><th>题型</th><th>题干</th><th>必答</th><th>计分</th><th>指标</th><th>状态</th><th>操作</th></tr>
   </thead>
   <tbody>
     {% for q in rows %}
@@ -97,7 +97,7 @@
       <label class="check"><input type="checkbox" name="scored" id="qScored" {% if editing and editing.scored %}checked{% endif %}> 计分</label>
     </label>
     <label class="field" id="dimField">
-      <span class="field-label">所属维度（仅计入得分的量表题需要）</span>
+      <span class="field-label">所属指标（仅计入得分的量表题需要）</span>
       <select name="dimension">
         <option value="">（不计分）</option>
         {% for d in dimensions %}

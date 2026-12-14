@@ -76,7 +76,7 @@ def headers_for(role, questions=None):
         if q["scope"] == "school":
             scope = "（本校附加）"
         heads.append(f"{prefix}第{q['no']}题{scope} {q['title']}")
-    heads += ["维度得分", "AI分析"]
+    heads += ["指标得分", "AI分析"]
     return heads
 
 

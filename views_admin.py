@@ -125,7 +125,7 @@ def evidence_analyze(set_id):
     if status == "done":
         store.update_evidence_ai(set_id, text, status)
         return jsonify({"ok": True, "status": status, "text": text})
-    missing = [str(i) for i in range(1, 11) if i not in items]
+    missing = [str(i) for i in range(1, len(EVIDENCE_ITEMS) + 1) if i not in items]
     fallback = ("一、材料完整性判断：已提交 %d 类材料（清单号 %s），缺失清单号 %s。\n"
                 "二、建议优先补充：%s。\n"
                 "三、提示：大模型分析暂不可用，以上为规则判断结果。") % (
@@ -163,16 +163,16 @@ def school_analyze():
     text = None
     if target:
         text, status = analysis.analyze_school(name, target["roles"], {
-            "total": round(target["total"], 1) if target["total"] is not None else None,
+            "total": round(target["total"], 2) if target["total"] is not None else None,
             "level_code": target["level"]["code"], "level_name": target["level"]["name"],
             "evidence": target["evidence"],
         })
         if not text:
-            parts = ["一、总体判断：%s 加权综合得分 %s 分（%s %s）。" % (
-                name, round(target["total"], 1) if target["total"] is not None else "暂无",
+            parts = ["一、总体判断：%s 加权综合得分 %s 分（1–5 分制，%s %s）。" % (
+                name, round(target["total"], 2) if target["total"] is not None else "暂无",
                 target["level"]["code"], target["level"]["name"])]
             parts.append("二、分角色得分：%s。" % "；".join(
-                f"{ROLES.get(r, {}).get('label', r)} {v['avg']:.1f} 分（{v['n']} 份）"
+                f"{ROLES.get(r, {}).get('label', r)} {v['avg']:.2f} 分（{v['n']} 份）"
                 for r, v in target["roles"].items() if v.get("avg") is not None))
             parts.append("三、材料提交情况：%s。" % ("已提交佐证材料" if target["evidence"] else "尚未提交佐证材料"))
             parts.append("四、建议：大模型分析暂不可用，请先补齐样本不足的角色问卷，并按清单补齐佐证材料。")
@@ -666,7 +666,7 @@ def import_evidence():
             continue
         match = re.match(r"\s*(\d{1,2})", os.path.basename(f.filename))
         item_no = int(match.group(1)) if match else 0
-        if not 1 <= item_no <= 10:
+        if not 1 <= item_no <= len(EVIDENCE_ITEMS):
             item_no = 0
         stored = store.new_code("E") + "." + ext
         path = os.path.join(upload_dir, stored)

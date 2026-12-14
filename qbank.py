@@ -192,7 +192,7 @@ def create_question(role, section, qtype, title, options_text="", required=True,
     else:
         options = None
         if section == "maturity" and scored and not dimension:
-            raise ValueError("计分的量表题必须选择所属维度")
+            raise ValueError("计分的量表题必须选择所属指标")
     if section == "basic":
         scored = False
         dimension = None
@@ -213,7 +213,7 @@ def update_question(question_id, **kwargs):
     if section == "basic":
         scored, dimension = False, None
     if qtype == "likert" and scored and not dimension:
-        raise ValueError("计分的量表题必须选择所属维度")
+        raise ValueError("计分的量表题必须选择所属指标")
     payload = dict(kwargs)
     if "options_text" in payload:
         payload.pop("options_text")

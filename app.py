@@ -19,7 +19,8 @@ import analysis
 import auth
 import qbank
 import store
-from content import EVIDENCE_ACCEPT, LEVELS, PORTAL_DEFAULT_LINKS, ROLES, level_of
+from content import (EVIDENCE_ACCEPT, EVIDENCE_ITEMS, INDICATORS, LEVELS, MODEL_LAYERS,
+                     PORTAL_DEFAULT_LINKS, ROLES, level_of)
 
 load_dotenv()
 
@@ -69,7 +70,9 @@ def create_app():
         level_of=level_of,
         ai_enabled=analysis.AI_ENABLED,
         ai_model=analysis.AI_MODEL,
-        evidence_items_count=10,
+        evidence_items_count=len(EVIDENCE_ITEMS),
+        MODEL_LAYERS=MODEL_LAYERS,
+        INDICATORS=INDICATORS,
     )
 
     @app.route("/healthz")

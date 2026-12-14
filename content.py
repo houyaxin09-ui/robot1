@@ -73,77 +73,132 @@ LIKERT_OPTIONS = [
 UNKNOWN_OPTION = {"value": 0, "label": "不清楚"}
 LIKERT_WITH_UNKNOWN = [UNKNOWN_OPTION] + LIKERT_OPTIONS
 
-# ---------------------------------------------------------------- 成熟度维度
-def _equal(values):
-    """等权：维度个数决定权重，保留四位小数。"""
-    return round(1.0 / len(values), 4)
+# ---------------------------------------------------------------- 评估模型（AHP 三层十三指标）
+# 模型框架：A1 支撑条件（输入层）→ A2 教学实践（过程层）→ A3 发展成效（输出层）
+# 指标权重由 AHP 层次分析法两两判断矩阵求得（幂迭代求主特征向量），层内权重与层权重相乘得到全局权重。
+def _ahp_weights(matrix):
+    """返回归一化权重与一致性比率 CR。matrix 为 n×n 正互反矩阵。"""
+    n = len(matrix)
+    w = [1.0 / n] * n
+    for _ in range(200):
+        nw = [sum(matrix[i][j] * w[j] for j in range(n)) for i in range(n)]
+        total = sum(nw) or 1.0
+        w = [x / total for x in nw]
+    aw = [sum(matrix[i][j] * w[j] for j in range(n)) for i in range(n)]
+    lam = sum(aw[i] / w[i] for i in range(n)) / n if n else 0.0
+    ci = (lam - n) / (n - 1) if n > 1 else 0.0
+    ri_table = {1: 0.0, 2: 0.0, 3: 0.58, 4: 0.90, 5: 1.12, 6: 1.24, 7: 1.32, 8: 1.41, 9: 1.45}
+    ri = ri_table.get(n, 1.45)
+    cr = ci / ri if ri else 0.0
+    return [round(x, 6) for x in w], cr
 
 
-DIMENSIONS = {
-    "teacher": [
-        {"name": "规划与治理", "weight": _equal(range(7)), "items": [1, 2, 3],
-         "desc": "学校转型规划与个人教学需求的匹配度、职责清晰度，以及方案能否按一线建议调整。"},
-        {"name": "支持与保障", "weight": _equal(range(7)), "items": [4, 5],
-         "desc": "培训能否提升能力，绩效考核与评优是否给予认可。"},
-        {"name": "数字环境", "weight": _equal(range(7)), "items": [6, 7, 8, 9],
-         "desc": "网络、智慧教室、终端设备与故障响应速度。"},
-        {"name": "资源与数据", "weight": _equal(range(7)), "items": [10, 11, 12, 13, 14, 15, 16],
-         "desc": "资源获取、改造与共享，教学数据可用性与隐私保护。"},
-        {"name": "教学设计与实施", "weight": _equal(range(7)), "items": list(range(17, 27)),
-         "desc": "内容重构、跨学科设计、教学组织形式与数字化教学模式的常态化应用。"},
-        {"name": "数据驱动的评价", "weight": _equal(range(7)), "items": list(range(27, 35)),
-         "desc": "借助平台数据做学情分析、过程性与增值评价、个性化作业与针对性指导。"},
-        {"name": "学生素养与成效", "weight": _equal(range(7)), "items": list(range(35, 44)),
-         "desc": "学生质疑与创新能力，教师能力提升、课堂转型、负担变化与团队示范。"},
+# 一级模块判断矩阵：A1 支撑条件 / A2 教学实践 / A3 发展成效 → 0.25 / 0.50 / 0.25
+_AHP_LAYER_MATRIX = [
+    [1, 1 / 2, 1],
+    [2, 1, 2],
+    [1, 1 / 2, 1],
+]
+_AHP_LAYER_WEIGHTS, _AHP_LAYER_CR = _ahp_weights(_AHP_LAYER_MATRIX)
+
+# 层内判断矩阵（顺序与各层 B 指标顺序一致）
+_AHP_INNER_MATRICES = {
+    # B1 发展规划 / B2 统筹保障 / B3 数字化基础设施 / B4 数字化教学资源 / B5 教学数据治理
+    "A1": [
+        [1, 1, 1, 2, 2],
+        [1, 1, 1, 2, 2],
+        [1, 1, 1, 2, 2],
+        [1 / 2, 1 / 2, 1 / 2, 1, 1],
+        [1 / 2, 1 / 2, 1 / 2, 1, 1],
     ],
-    "education_manager": [
-        {"name": "规划与监测", "weight": _equal(range(6)), "items": [1, 2, 3],
-         "desc": "规划与校情匹配、任务分解与部门分工、常态化监测与动态调整。"},
-        {"name": "组织与保障", "weight": _equal(range(6)), "items": [4, 5, 6, 7],
-         "desc": "领导小组与专班、专职技术支撑、经费保障与激励制度。"},
-        {"name": "资源建设", "weight": _equal(range(6)), "items": [8, 9, 10],
-         "desc": "校本资源建设与动态更新、外部优质资源引入、准入审核与质量保障。"},
-        {"name": "数据治理", "weight": _equal(range(6)), "items": [11, 12, 13, 14, 15],
-         "desc": "数据采集标准、数据支撑教学决策、系统间打通与区域互通、安全与隐私制度。"},
-        {"name": "教学模式", "weight": _equal(range(6)), "items": [16, 17, 18, 19, 20],
-         "desc": "分层与差异化任务、跨班混班教学、新型教学模式的熟练度与常态化程度。"},
-        {"name": "评价与成效", "weight": _equal(range(6)), "items": list(range(21, 27)),
-         "desc": "评价标准及其落实、教师角色转变、成果应用、办学理念融入与区域辐射。"},
+    # B6 内容创新 / B7 组织转型 / B8 模式转型 / B9 流程转型 / B10 评价转型（五齿轮等权）
+    "A2": [
+        [1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1],
     ],
-    "student": [
-        {"name": "数字环境", "weight": _equal(range(6)), "items": [1, 2, 3],
-         "desc": "网络稳定性、智慧／创客空间体验与终端设备流畅度。"},
-        {"name": "资源供给", "weight": _equal(range(6)), "items": [4, 5],
-         "desc": "能否便捷找到满足学习需求的数字资源，资源好不好用。"},
-        {"name": "教学方式", "weight": _equal(range(6)), "items": [6, 7, 8],
-         "desc": "问题解决导向、跨学科任务与知识结构化的课堂教学方式。"},
-        {"name": "个性化学习", "weight": _equal(range(6)), "items": [9, 10, 11, 12, 13, 14],
-         "desc": "基于数据的节奏调整、分层作业、课堂互动与查漏补缺的针对性。"},
-        {"name": "五育与自主", "weight": _equal(range(6)), "items": [15, 16],
-         "desc": "借助数字设备参与五育活动，以及自主规划学习的能力。"},
-        {"name": "素养与风险", "weight": _equal(range(6)), "items": [17, 18, 19],
-         "desc": "网络自控力、对工具与现成答案的依赖程度、对数字风险的认识（第 18 题反向计分）。"},
+    # B11 学生发展 / B12 教师发展 / B13 学校发展
+    "A3": [
+        [1, 2, 2],
+        [1 / 2, 1, 1],
+        [1 / 2, 1, 1],
     ],
 }
+_AHP_INNER = {k: _ahp_weights(m) for k, m in _AHP_INNER_MATRICES.items()}
 
-# ---------------------------------------------------------------- 成熟度等级
+MODEL_LAYERS = [
+    {"code": "A1", "name": "支撑条件", "stage": "输入层", "weight": _AHP_LAYER_WEIGHTS[0],
+     "color": "#2563eb", "cr": _AHP_LAYER_CR,
+     "desc": "学校推进教学数字化转型的规划、组织、设施、资源与数据底座，是模型运行的输入。",
+     "codes": ["B1", "B2", "B3", "B4", "B5"]},
+    {"code": "A2", "name": "教学实践", "stage": "过程层", "weight": _AHP_LAYER_WEIGHTS[1],
+     "color": "#ea580c", "cr": _AHP_LAYER_CR,
+     "desc": "课堂教学的内容、组织、模式、流程与评价五个环节的数字化转型，是模型的核心。",
+     "codes": ["B6", "B7", "B8", "B9", "B10"]},
+    {"code": "A3", "name": "发展成效", "stage": "输出层", "weight": _AHP_LAYER_WEIGHTS[2],
+     "color": "#16a34a", "cr": _AHP_LAYER_CR,
+     "desc": "转型在学生发展、教师发展与学校发展三个方面的产出，是模型的结果反馈。",
+     "codes": ["B11", "B12", "B13"]},
+]
+LAYER_MAP = {layer["code"]: layer for layer in MODEL_LAYERS}
+
+_INDICATOR_META = [
+    ("B1", "发展规划", "A1", "学校教学数字化转型规划的目标定位、任务分解与动态调整机制。"),
+    ("B2", "统筹保障", "A1", "领导小组与工作专班、职责分工、经费投入、激励制度与专业培训。"),
+    ("B3", "数字化基础设施", "A1", "网络环境、智慧教室、终端设备与运维响应等基础条件。"),
+    ("B4", "数字化教学资源", "A1", "校本数字资源建设、外部优质资源引入、资源共享与更新、资源审核。"),
+    ("B5", "教学数据治理", "A1", "数据采集标准、数据支撑教学决策、系统数据互通、安全与隐私制度。"),
+    ("B6", "教学内容创新", "A2", "围绕核心素养重组教学内容、AI 辅助备课、跨学科设计与知识结构化。"),
+    ("B7", "教学组织转型", "A2", "线上线下融合、分层分组、同步课堂与跨班混班等教学组织形式变革。"),
+    ("B8", "教学模式转型", "A2", "混合式、项目式、人机协同等新型教学模式的熟练运用与常态化。"),
+    ("B9", "教学流程转型", "A2", "备课、授课、作业、辅导等教学环节的数据驱动与流程再造。"),
+    ("B10", "教学评价转型", "A2", "智能评价工具、过程性与增值评价、评价数据的诊断与反馈。"),
+    ("B11", "学生发展成效", "A3", "学生的数字素养、质疑与创新能力、自主学习与风险意识。"),
+    ("B12", "教师发展成效", "A3", "教师数字化教学能力提升、课堂转型、负担减轻与成果产出。"),
+    ("B13", "学校发展成效", "A3", "学校数字化教学文化氛围、平台设备融入与团队示范辐射。"),
+]
+
+INDICATORS = []
+INDICATOR_MAP = {}
+for _code, _name, _layer, _desc in _INDICATOR_META:
+    _layer_codes = LAYER_MAP[_layer]["codes"]
+    _inner_w = _AHP_INNER[_layer][0][_layer_codes.index(_code)]
+    _w = round(LAYER_MAP[_layer]["weight"] * _inner_w, 6)
+    _item = {"code": _code, "name": _name, "label": f"{_code} {_name}", "layer": _layer,
+             "layer_name": LAYER_MAP[_layer]["name"], "stage": LAYER_MAP[_layer]["stage"],
+             "weight": _w, "desc": _desc}
+    INDICATORS.append(_item)
+    INDICATOR_MAP[_code] = _item
+
+# 兼容原有接口：每个身份均可对全部 13 个指标计分（某身份未涉及的指标因无题目自动跳过）
+_ALL_DIMENSIONS = [
+    {"name": item["label"], "code": item["code"], "layer": item["layer"],
+     "layer_name": item["layer_name"], "stage": item["stage"],
+     "weight": item["weight"], "desc": item["desc"]}
+    for item in INDICATORS
+]
+DIMENSIONS = {role: _ALL_DIMENSIONS for role in QUESTIONNAIRE_ROLES}
+
+# ---------------------------------------------------------------- 成熟度等级（1.0–5.0 分制）
 LEVELS = [
-    {"min": 85, "code": "L5", "name": "引领期", "color": "#0f766e",
+    {"min": 4.2, "max": 5.0, "code": "L5", "name": "引领级", "color": "#0f766e",
      "summary": "数字化教学已成为学校常态化的教学生态，形成可复制、可推广的实践模式。"},
-    {"min": 70, "code": "L4", "name": "融合期", "color": "#2563eb",
+    {"min": 3.4, "max": 4.2, "code": "L4", "name": "优化级", "color": "#2563eb",
      "summary": "数字化教学与日常教学深度融合，数据驱动的教学改进机制基本形成。"},
-    {"min": 55, "code": "L3", "name": "规范期", "color": "#7c3aed",
+    {"min": 2.6, "max": 3.4, "code": "L3", "name": "成熟级", "color": "#7c3aed",
      "summary": "规划、制度与基础设施基本齐备，应用进入常态化但创新性仍待提升。"},
-    {"min": 40, "code": "L2", "name": "探索期", "color": "#d97706",
+    {"min": 1.8, "max": 2.6, "code": "L2", "name": "发展级", "color": "#d97706",
      "summary": "已开展局部探索，制度与保障尚不完善，应用呈现点状分布。"},
-    {"min": 0, "code": "L1", "name": "起步期", "color": "#dc2626",
+    {"min": 1.0, "max": 1.8, "code": "L1", "name": "初始级", "color": "#dc2626",
      "summary": "转型尚处起步阶段，需优先补齐规划、制度与基础环境短板。"},
 ]
 
 
 def level_of(score):
     if score is None:
-        return {"min": 0, "code": "-", "name": "未评估", "color": "#6b7280", "summary": ""}
+        return {"min": 0, "max": 0, "code": "-", "name": "未评估", "color": "#6b7280", "summary": ""}
     for lv in LEVELS:
         if score >= lv["min"]:
             return lv
@@ -167,23 +222,58 @@ def _q(no, section, qtype, title, options=None, dimension=None, required=True, r
     return item
 
 
-def _likert(items, start_no, dimensions, with_unknown=False):
-    """把量表题干与维度定义合成为题目列表。"""
+def _likert(items, start_no, indicator_map, with_unknown=False):
+    """把量表题干与指标映射合成为题目列表。indicator_map: {量表题序号: B 指标代码}。"""
     scale = LIKERT_WITH_UNKNOWN if with_unknown else LIKERT_OPTIONS
-    mapping = {}
-    for d in dimensions:
-        for i in d["items"]:
-            mapping[i] = d["name"]
     out = []
     for idx, title in enumerate(items, start=1):
+        code = indicator_map.get(idx)
+        ind = INDICATOR_MAP.get(code) if code else None
         out.append(_q(start_no + idx - 1, "maturity", "likert", title, scale,
-                      dimension=mapping.get(idx), reverse=idx in REVERSE_ITEMS.get(title, ())))
+                      dimension=(ind["label"] if ind else None),
+                      reverse=idx in REVERSE_ITEMS.get(title, ())))
     return out
 
 
 # 反向计分题（按题干登记，避免序号变动后错位）
 REVERSE_ITEMS = {
     "在学习中，我过度依赖平台或是工具（如AI）提供的现成答案或解决方案。": (18,),
+}
+
+# 量表题序号 → B 指标代码（按题目内容逐题归类）
+TEACHER_ITEM_INDICATORS = {
+    1: "B1", 2: "B2", 3: "B1", 4: "B2", 5: "B2",
+    6: "B3", 7: "B3", 8: "B3", 9: "B3",
+    10: "B4", 11: "B4", 12: "B4", 13: "B4",
+    14: "B5", 15: "B5", 16: "B5",
+    17: "B6", 18: "B6", 19: "B6", 20: "B6",
+    21: "B7", 22: "B7", 23: "B7",
+    24: "B8", 25: "B8", 26: "B8",
+    27: "B9", 28: "B9", 29: "B9", 30: "B9",
+    31: "B10", 32: "B10", 33: "B10", 34: "B10",
+    35: "B11", 36: "B11",
+    37: "B12", 38: "B12", 39: "B12", 40: "B12", 42: "B12",
+    41: "B13", 43: "B13",
+}
+MANAGER_ITEM_INDICATORS = {
+    1: "B1", 2: "B1", 3: "B1",
+    4: "B2", 5: "B2", 6: "B2", 7: "B2",
+    8: "B4", 9: "B4", 10: "B4",
+    11: "B5", 12: "B5", 13: "B5", 14: "B5", 15: "B5",
+    16: "B7", 17: "B7",
+    18: "B8", 19: "B8", 20: "B8",
+    21: "B10", 22: "B10",
+    23: "B12", 24: "B12",
+    25: "B13", 26: "B13",
+}
+STUDENT_ITEM_INDICATORS = {
+    1: "B3", 2: "B3", 3: "B3",
+    4: "B4", 5: "B4",
+    6: "B6", 7: "B6", 8: "B6",
+    9: "B8",
+    10: "B9", 11: "B9", 12: "B9", 13: "B9",
+    14: "B10",
+    15: "B11", 16: "B11", 17: "B11", 18: "B11", 19: "B11",
 }
 
 # ---------------------------------------------------------------- 教师问卷
@@ -383,7 +473,7 @@ QUESTIONNAIRES = {
         "section_titles": {"basic": "第一部分 基本情况", "maturity": "第二部分 中小学教学数字化转型成熟度情况"},
         "maturity_hint": "请根据您教学的实际情况，对以下描述进行评价。不清楚的选“不清楚”，其余按 1—5 评价："
                          "1=非常不符合，2=比较不符合，3=一般，4=比较符合，5=非常符合。",
-        "questions": TEACHER_BASIC + _likert(TEACHER_MATURITY, 12, DIMENSIONS["teacher"], with_unknown=True),
+        "questions": TEACHER_BASIC + _likert(TEACHER_MATURITY, 12, TEACHER_ITEM_INDICATORS, with_unknown=True),
     },
     "education_manager": {
         "role": "education_manager",
@@ -396,7 +486,7 @@ QUESTIONNAIRES = {
         "maturity_hint": "请根据您学校的实际情况，对以下描述进行评价。不清楚的选“不清楚”，其余按 1—5 评价："
                          "1=非常不符合，2=比较不符合，3=一般，4=比较符合，5=非常符合。",
         "questions": MANAGER_BASIC
-                     + _likert(MANAGER_MATURITY, 12, DIMENSIONS["education_manager"], with_unknown=True)
+                     + _likert(MANAGER_MATURITY, 12, MANAGER_ITEM_INDICATORS, with_unknown=True)
                      + MANAGER_OPEN,
     },
     "student": {
@@ -409,7 +499,7 @@ QUESTIONNAIRES = {
         "section_titles": {"basic": "第一部分 基本情况", "maturity": "第二部分 中小学生数字化学习情况"},
         "maturity_hint": "请根据你的真实感受，给下面的句子打分。1=非常不符合，2=比较不符合，3=一般，"
                          "4=比较符合，5=非常符合。",
-        "questions": STUDENT_BASIC + _likert(STUDENT_MATURITY, 5, DIMENSIONS["student"]),
+        "questions": STUDENT_BASIC + _likert(STUDENT_MATURITY, 5, STUDENT_ITEM_INDICATORS),
     },
 }
 

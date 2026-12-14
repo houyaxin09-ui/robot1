@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS bank_questions(
     options_json TEXT,
     required INTEGER DEFAULT 1,
     scored INTEGER DEFAULT 0,                  -- 是否计入成熟度得分
-    dimension TEXT,                            -- 计分题所属维度（须在 content.DIMENSIONS 中）
+    dimension TEXT,                            -- 计分题所属指标（B1–B13，见 content.INDICATORS）
     active INTEGER DEFAULT 1,
     reverse INTEGER DEFAULT 0,                 -- 是否反向计分
     builtin INTEGER DEFAULT 0,                 -- 是否为系统内置题（恢复默认时用）
