@@ -15,6 +15,14 @@
     <p class="muted small" style="text-align: center; margin: 8px 0 2px;">
       图 1　中小学教学数字化转型成熟度评估模型（A1 支撑条件 / A2 教学实践 / A3 发展成效）
     </p>
+    <div class="btn-row" style="justify-content: center; margin: 4px 0 6px;">
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('public.model_download', kind='svg') }}">下载 SVG 矢量图</a>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('public.model_download', kind='docx') }}">下载 Word 版</a>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('public.model_download', kind='pptx') }}">下载 PPTX 可编辑版</a>
+    </div>
+    <p class="muted small" style="text-align: center; margin: 0 0 4px;">
+      本图为矢量图（缩放不失真）；Word 版可直接插入文档；PPTX 版全部为原生形状，可二次编辑。
+    </p>
   </section>
 
   {% for l in MODEL_LAYERS %}

@@ -9,7 +9,8 @@ import threading
 import uuid
 
 from flask import (
-    Blueprint, abort, current_app, flash, redirect, render_template, request, url_for,
+    Blueprint, abort, current_app, flash, redirect, render_template, request, send_from_directory,
+    url_for,
 )
 
 import analysis
@@ -77,6 +78,27 @@ def login():
 def model():
     """公开的评估模型说明页（A1–A3 / B1–B13、AHP 权重与五档区间）。"""
     return render_template("model.html")
+
+
+_MODEL_DOWNLOADS = {
+    "svg": ("eval-model.svg", "中小学教学数字化转型成熟度评估模型图.svg", "image/svg+xml"),
+    "docx": ("eval-model.docx", "中小学教学数字化转型成熟度评估模型图.docx",
+             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    "pptx": ("eval-model.pptx", "中小学教学数字化转型成熟度评估模型图.pptx",
+             "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+}
+
+
+@bp.route("/model/download/<kind>")
+def model_download(kind):
+    """下载模型图的矢量版、Word 版或可二次编辑的 PPTX 源文件。"""
+    item = _MODEL_DOWNLOADS.get(kind)
+    if not item:
+        abort(404)
+    filename, download_name, mimetype = item
+    folder = os.path.join(current_app.static_folder, "downloads")
+    return send_from_directory(folder, filename, as_attachment=True,
+                               download_name=download_name, mimetype=mimetype)
 
 
 @bp.route("/logout")
