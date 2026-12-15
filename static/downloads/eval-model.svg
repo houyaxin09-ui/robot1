@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 980" width="1440" height="980" role="img" aria-label="中小学教学数字化转型成熟度评估模型框架图">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 980" width="1440" height="980" role="img" aria-label="中小学教学数字化转型成熟度评估模型">
 <defs>
   <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
     <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f1f5fb"/>
@@ -41,7 +41,7 @@
     <path d="M0,0 L10,5 L0,10 z" fill="#8b5cf6"/></marker>
 </defs>
 <rect x="0" y="0" width="1440" height="980" rx="26" fill="url(#bgGrad)"/>
-<text x="735.0" y="54.0" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="33" font-weight="700" fill="#0f172a" text-anchor="middle" >中小学教学数字化转型成熟度评估模型框架图</text>
+<text x="735.0" y="54.0" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="33" font-weight="700" fill="#0f172a" text-anchor="middle" >中小学教学数字化转型成熟度评估模型</text>
 <text x="735.0" y="88.0" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="15" font-weight="400" fill="#64748b" text-anchor="middle" >AHP 层次分析法赋权 · 多源数据采集 · D = Σ(指标得分 × 指标权重) · 1.0–5.0 分制</text>
 <rect x="24" y="110" width="306" height="810" rx="20" fill="#ffffff" stroke="#e2e8f0" filter="url(#softShadow)"/>
 <text x="177.0" y="154.0" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="24" font-weight="700" fill="#1e3a8a" text-anchor="middle" >测 算</text>
