@@ -75,7 +75,7 @@ LIKERT_WITH_UNKNOWN = [UNKNOWN_OPTION] + LIKERT_OPTIONS
 
 # ---------------------------------------------------------------- 评估模型（AHP 三层十三指标）
 # 模型框架：A1 支撑条件（输入层）→ A2 教学实践（过程层）→ A3 发展成效（输出层）
-# 指标权重由 AHP 层次分析法两两判断矩阵求得（幂迭代求主特征向量），层内权重与层权重相乘得到全局权重。
+# 层内权重由 AHP 两两判断矩阵求得（幂迭代求主特征向量），与一级模块权重相乘得到全局权重。
 def _ahp_weights(matrix):
     """返回归一化权重与一致性比率 CR。matrix 为 n×n 正互反矩阵。"""
     n = len(matrix)
@@ -93,13 +93,9 @@ def _ahp_weights(matrix):
     return [round(x, 6) for x in w], cr
 
 
-# 一级模块判断矩阵：A1 支撑条件 / A2 教学实践 / A3 发展成效 → 0.25 / 0.50 / 0.25
-_AHP_LAYER_MATRIX = [
-    [1, 1 / 2, 1],
-    [2, 1, 2],
-    [1, 1 / 2, 1],
-]
-_AHP_LAYER_WEIGHTS, _AHP_LAYER_CR = _ahp_weights(_AHP_LAYER_MATRIX)
+# 一级模块权重（AHP 结果）：D = 0.184A1 + 0.548A2 + 0.268A3
+_AHP_LAYER_WEIGHTS = [0.184, 0.548, 0.268]
+_AHP_LAYER_CR = 0.0
 
 # 层内判断矩阵（顺序与各层 B 指标顺序一致）
 _AHP_INNER_MATRICES = {
